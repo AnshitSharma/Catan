@@ -1,26 +1,31 @@
 // The rules of Lanternreach. State is plain JSON; `act` is the only way to change it.
 
 import { topologyOf } from './geometry.js';
-import { generateBoard, RESOURCES } from './maps.js';
+import { generateBoard, RES_NAMES, RESOURCES } from './maps.js';
 import { hashSeed, pick, randInt, shuffle } from './rng.js';
 
 export { RESOURCES };
 
 export const COSTS = {
-  causeway: { driftwood: 1, coral: 1 },
-  beacon: { driftwood: 1, coral: 1, kelp: 1, glowcap: 1 },
-  lighthouse: { basalt: 3, glowcap: 2 },
-  card: { kelp: 1, glowcap: 1, basalt: 1 },
+  road: { wood: 1, clay: 1 },
+  town: { wood: 1, clay: 1, herbs: 1, grain: 1 },
+  castle: { stone: 3, grain: 2 },
+  card: { herbs: 1, grain: 1, stone: 1 },
 };
-export const PIECES = { causeway: 15, beacon: 5, lighthouse: 4 };
+export const PIECES = { road: 15, town: 5, castle: 4 };
+/** Resource cards of each kind in the supply, and what the reach card deck holds. */
+export const supplyFor = (players) => (players > 4 ? 24 : 19);
+export const deckFor = (players) => (players > 4
+  ? { warden: 20, relic: 5, crew: 3, salvage: 3, levy: 3 }
+  : { warden: 14, relic: 5, crew: 2, salvage: 2, levy: 2 });
 export const HAND_LIMIT = 7;
 
 export const CARDS = {
   warden: { name: 'Fog Warden', text: 'Move the fog to another tile and take a card from someone beside it.' },
-  crew: { name: 'Causeway Crew', text: 'Build two causeways for free.' },
-  salvage: { name: 'Salvage', text: 'Take any two resources from the supply.' },
+  crew: { name: 'Road Crew', text: 'Build two roads for free.' },
+  salvage: { name: 'Salvage', text: 'Take any two resources from the bank.' },
   levy: { name: 'Harbour Levy', text: 'Name a resource. Everyone hands you all they hold of it.' },
-  relic: { name: 'Relic', text: 'Worth 1 light. It stays secret and counts by itself.' },
+  relic: { name: 'Relic', text: 'Worth 1 point. It stays secret and counts by itself.' },
 };
 
 export const DEFAULT_OPTIONS = {
@@ -65,7 +70,6 @@ export function normaliseOptions(raw = {}) {
 export function createGame({ players, options, seed, luck = seed }) {
   need(players.length >= 2 && players.length <= 6, 'Lanternreach needs 2 to 6 players.');
   const opts = normaliseOptions(options);
-  const big = players.length > 4;
   const { fog, ...board } = generateBoard(opts, seed, players.length);
   const s = {
     version: 1,
@@ -80,18 +84,19 @@ export function createGame({ players, options, seed, luck = seed }) {
       gained: 0, stolen: 0,
     })),
     buildings: {}, // vertex id -> { p, kind }
-    causeways: {}, // edge id -> player
-    bank: Object.fromEntries(RESOURCES.map((r) => [r, big ? 24 : 19])),
+    roads: {}, // edge id -> player
+    bank: Object.fromEntries(RESOURCES.map((r) => [r, supplyFor(players.length)])),
     deck: [],
     diceDeck: [],
     phase: 'setup',
     turn: 0,
     current: 0,
+    lead: null, // whose turn it is while someone else takes the extra building turn
     setup: { order: [], step: 0, vertex: null },
     dice: null,
     owes: {}, // player -> cards still to discard
     resume: null, // phase to return to after a card interrupts the turn
-    freeCauseways: 0,
+    freeRoads: 0,
     cardPlayed: false,
     trade: null,
     longest: { p: null, length: 0 },
@@ -102,15 +107,12 @@ export function createGame({ players, options, seed, luck = seed }) {
     events: [],
     log: [],
   };
-  const deck = big
-    ? { warden: 20, relic: 5, crew: 3, salvage: 3, levy: 3 }
-    : { warden: 14, relic: 5, crew: 2, salvage: 2, levy: 2 };
-  s.deck = shuffle(s, Object.entries(deck).flatMap(([k, n]) => Array(n).fill(k)));
+  s.deck = shuffle(s, Object.entries(deckFor(players.length)).flatMap(([k, n]) => Array(n).fill(k)));
   const first = randInt(s, players.length);
   const round = players.map((_, i) => (first + i) % players.length);
   s.setup.order = [...round, ...[...round].reverse()];
   s.current = s.setup.order[0];
-  say(s, null, `The lamps are lit on ${board.name}. ${s.players[first].name} goes first.`);
+  say(s, null, `Welcome to ${board.name}. ${s.players[first].name} goes first.`);
   return s;
 }
 
@@ -124,15 +126,15 @@ const emit = (s, event) => s.events.push(event);
 
 const count = (map, test) => Object.values(map).filter(test).length;
 export const piecesLeft = (s, p) => ({
-  causeway: PIECES.causeway - count(s.causeways, (o) => o === p),
-  beacon: PIECES.beacon - count(s.buildings, (b) => b.p === p && b.kind === 'beacon'),
-  lighthouse: PIECES.lighthouse - count(s.buildings, (b) => b.p === p && b.kind === 'lighthouse'),
+  road: PIECES.road - count(s.roads, (o) => o === p),
+  town: PIECES.town - count(s.buildings, (b) => b.p === p && b.kind === 'town'),
+  castle: PIECES.castle - count(s.buildings, (b) => b.p === p && b.kind === 'castle'),
 });
 
 /** Light everyone can see: buildings and the two titles. */
 export function openLight(s, p) {
   let n = 0;
-  for (const b of Object.values(s.buildings)) if (b.p === p) n += b.kind === 'lighthouse' ? 2 : 1;
+  for (const b of Object.values(s.buildings)) if (b.p === p) n += b.kind === 'castle' ? 2 : 1;
   if (s.longest.p === p) n += 2;
   if (s.wardens.p === p) n += 2;
   return n;
@@ -150,36 +152,36 @@ function canSettle(s, topo, v) {
   return !s.buildings[v] && topo.verts[v].adj.every((n) => !s.buildings[n]);
 }
 
-function causewayReaches(s, topo, p, e) {
-  if (s.causeways[e] !== undefined) return false;
+function roadReaches(s, topo, p, e) {
+  if (s.roads[e] !== undefined) return false;
   const { a, b } = topo.edges[e];
   return [a, b].some((v) => {
     const owner = s.buildings[v]?.p;
     if (owner === p) return true;
     if (owner !== undefined) return false; // someone else's building blocks the way
-    return topo.verts[v].edges.some((n) => s.causeways[n] === p);
+    return topo.verts[v].edges.some((n) => s.roads[n] === p);
   });
 }
 
-const causewaySpots = (s, topo, p) =>
-  (piecesLeft(s, p).causeway > 0
-    ? topo.edges.filter((e) => causewayReaches(s, topo, p, e.id)).map((e) => e.id) : []);
+const roadSpots = (s, topo, p) =>
+  (piecesLeft(s, p).road > 0
+    ? topo.edges.filter((e) => roadReaches(s, topo, p, e.id)).map((e) => e.id) : []);
 
-function beaconSpots(s, topo, p) {
+function townSpots(s, topo, p) {
   if (s.phase === 'setup') {
     const open = topo.verts.filter((v) => canSettle(s, topo, v.id));
     const charted = open.filter((v) => v.tiles.every((t) => !s.board.tiles[t].hidden));
     return (charted.length ? charted : open).map((v) => v.id);
   }
-  if (piecesLeft(s, p).beacon < 1) return [];
+  if (piecesLeft(s, p).town < 1) return [];
   return topo.verts
-    .filter((v) => canSettle(s, topo, v.id) && v.edges.some((e) => s.causeways[e] === p))
+    .filter((v) => canSettle(s, topo, v.id) && v.edges.some((e) => s.roads[e] === p))
     .map((v) => v.id);
 }
 
-const lighthouseSpots = (s, p) =>
-  (piecesLeft(s, p).lighthouse > 0
-    ? Object.entries(s.buildings).filter(([, b]) => b.p === p && b.kind === 'beacon').map(([v]) => +v) : []);
+const castleSpots = (s, p) =>
+  (piecesLeft(s, p).castle > 0
+    ? Object.entries(s.buildings).filter(([, b]) => b.p === p && b.kind === 'town').map(([v]) => +v) : []);
 
 function fogSpots(s, topo) {
   const open = topo.tiles.map((t) => t.id).filter((t) => t !== s.fog && !s.board.tiles[t].hidden);
@@ -215,17 +217,17 @@ export function tradeRates(s, p) {
   return rates;
 }
 
-/** Longest unbroken run of one player's causeways. */
+/** Longest unbroken run of one player's roads. */
 export function longestRun(s, p) {
   const topo = topologyOf(s.board);
-  const mine = Object.keys(s.causeways).filter((e) => s.causeways[e] === p).map(Number);
+  const mine = Object.keys(s.roads).filter((e) => s.roads[e] === p).map(Number);
   const used = new Set();
   const walk = (v) => {
     const owner = s.buildings[v]?.p;
     if (used.size && owner !== undefined && owner !== p) return 0;
     let best = 0;
     for (const e of topo.verts[v].edges) {
-      if (s.causeways[e] !== p || used.has(e)) continue;
+      if (s.roads[e] !== p || used.has(e)) continue;
       used.add(e);
       best = Math.max(best, 1 + walk(topo.edges[e].a === v ? topo.edges[e].b : topo.edges[e].a));
       used.delete(e);
@@ -249,9 +251,9 @@ function updateLongest(s) {
   s.longest = { p: holder, length: holder === null ? 0 : runs[holder] };
   if (holder !== before) {
     if (holder !== null) {
-      say(s, holder, `${s.players[holder].name} claims the Long Light with ${best} causeways.`);
+      say(s, holder, `${s.players[holder].name} claims the Trailblazer title with ${best} roads.`);
       emit(s, { kind: 'title', p: holder, title: 'longest' });
-    } else say(s, null, 'Nobody holds the Long Light now.');
+    } else say(s, null, 'Nobody holds the Trailblazer title now.');
   }
 }
 
@@ -270,19 +272,19 @@ function explore(s, p, tiles) {
     s.players[p].hand[tile.res]++;
     s.players[p].gained++;
     emit(s, { kind: 'gain', p, tile: t, res: tile.res, n: 1 });
-    say(s, p, `${s.players[p].name} charts new land and finds 1 ${tile.res}.`);
+    say(s, p, `${s.players[p].name} charts new land and finds 1 ${RES_NAMES[tile.res]}.`);
   }
 }
 
-function placeCauseway(s, topo, p, e) {
-  s.causeways[e] = p;
-  emit(s, { kind: 'build', p, what: 'causeway', at: e });
+function placeRoad(s, topo, p, e) {
+  s.roads[e] = p;
+  emit(s, { kind: 'build', p, what: 'road', at: e });
   explore(s, p, [topo.edges[e].a, topo.edges[e].b].flatMap((v) => topo.verts[v].tiles));
 }
 
-function placeBeacon(s, topo, p, v) {
-  s.buildings[v] = { p, kind: 'beacon' };
-  emit(s, { kind: 'build', p, what: 'beacon', at: v });
+function placeTown(s, topo, p, v) {
+  s.buildings[v] = { p, kind: 'town' };
+  emit(s, { kind: 'build', p, what: 'town', at: v });
   explore(s, p, topo.verts[v].tiles);
 }
 
@@ -302,7 +304,7 @@ function produce(s, topo, number) {
     for (const v of topo.tiles[t].verts) {
       const b = s.buildings[v];
       if (!b) continue;
-      const n = b.kind === 'lighthouse' ? 2 : 1;
+      const n = b.kind === 'castle' ? 2 : 1;
       due[b.p][tile.res] += n;
       sources.push({ p: b.p, tile: t, res: tile.res, n });
     }
@@ -313,7 +315,7 @@ function produce(s, topo, number) {
     // Not enough to go round: nobody is paid, unless only one player was due.
     const takers = due.flatMap((d, p) => (d[r] ? [p] : []));
     for (const p of takers) due[p][r] = takers.length === 1 ? s.bank[r] : 0;
-    say(s, null, `The supply of ${r} has run short.`);
+    say(s, null, `The bank has run short of ${RES_NAMES[r]}.`);
   }
   const left = due.map((d) => ({ ...d }));
   for (const src of sources) {
@@ -333,7 +335,7 @@ function produce(s, topo, number) {
 }
 
 export const describe = (hand) =>
-  RESOURCES.filter((r) => hand[r]).map((r) => `${hand[r]} ${r}`).join(', ');
+  RESOURCES.filter((r) => hand[r]).map((r) => `${hand[r]} ${RES_NAMES[r]}`).join(', ');
 
 function shiftTides(s) {
   const open = s.board.tiles.flatMap((t, i) => (t.num && !t.hidden ? [i] : []));
@@ -366,14 +368,38 @@ function endInterruption(s) {
   s.resume = null;
 }
 
+function clearTurn(s) {
+  s.trade = null;
+  s.cardPlayed = false;
+  s.freeRoads = 0;
+}
+
+/** Is someone taking the extra building turn right now? */
+export const isExtraTurn = (s) => s.lead !== null && s.lead !== undefined;
+
+/**
+ * With five or six players, the third player to the left acts too before the dice move on.
+ * They do everything except roll and trade with players. Someone holding nothing at all is passed over.
+ */
+function extraTurn(s) {
+  if (s.players.length < 5 || isExtraTurn(s)) return false;
+  const p = (s.current + 3) % s.players.length;
+  const { hand, cards, name } = s.players[p];
+  if (!total(hand) && !cards.length && allLight(s, p) < s.options.target) return false;
+  s.lead = s.current;
+  s.current = p;
+  clearTurn(s);
+  say(s, p, `${name} takes an extra building turn.`);
+  return true;
+}
+
 function nextTurn(s) {
-  s.current = (s.current + 1) % s.players.length;
+  s.current = ((isExtraTurn(s) ? s.lead : s.current) + 1) % s.players.length;
+  s.lead = null;
   s.turn++;
   s.phase = 'roll';
   s.dice = null;
-  s.trade = null;
-  s.cardPlayed = false;
-  s.freeCauseways = 0;
+  clearTurn(s);
 }
 
 function swap(s, a, b, give, want) {
@@ -391,13 +417,13 @@ const fairTrade = (give, want) => {
 // ---------------------------------------------------------------- actions
 
 const setupActions = {
-  beacon(s, topo, p, a) {
-    need(s.setup.vertex === null, 'Place a causeway next to your new beacon.');
-    need(beaconSpots(s, topo, p).includes(a.at), 'You cannot build a beacon there.');
-    placeBeacon(s, topo, p, a.at);
+  town(s, topo, p, a) {
+    need(s.setup.vertex === null, 'Place a road next to your new town.');
+    need(townSpots(s, topo, p).includes(a.at), 'You cannot build a town there.');
+    placeTown(s, topo, p, a.at);
     s.setup.vertex = a.at;
     if (s.setup.step >= s.players.length) {
-      // The second beacon pays out its surroundings straight away.
+      // The second town pays out its surroundings straight away.
       for (const t of topo.verts[a.at].tiles) {
         const { res } = s.board.tiles[t];
         if (res === 'barren' || s.bank[res] < 1) continue;
@@ -408,10 +434,10 @@ const setupActions = {
       }
     }
   },
-  causeway(s, topo, p, a) {
-    need(s.setup.vertex !== null, 'Place a beacon first.');
-    need(setupCauseways(s, topo).includes(a.at), 'Start from the beacon you just placed.');
-    placeCauseway(s, topo, p, a.at);
+  road(s, topo, p, a) {
+    need(s.setup.vertex !== null, 'Place a town first.');
+    need(setupRoads(s, topo).includes(a.at), 'Start from the town you just placed.');
+    placeRoad(s, topo, p, a.at);
     s.setup.vertex = null;
     s.setup.step++;
     if (s.setup.step < s.setup.order.length) {
@@ -424,8 +450,8 @@ const setupActions = {
     say(s, null, 'Everyone has settled. Let the dice decide.');
   },
 };
-const setupCauseways = (s, topo) =>
-  topo.verts[s.setup.vertex].edges.filter((e) => s.causeways[e] === undefined);
+const setupRoads = (s, topo) =>
+  topo.verts[s.setup.vertex].edges.filter((e) => s.roads[e] === undefined);
 
 const cardEffects = {
   warden(s, topo, p) {
@@ -442,16 +468,16 @@ const cardEffects = {
     s.phase = 'fog';
   },
   crew(s, topo, p) {
-    const spots = causewaySpots(s, topo, p);
-    need(spots.length > 0, 'You have nowhere to build a causeway.');
-    s.freeCauseways = Math.min(2, piecesLeft(s, p).causeway);
+    const spots = roadSpots(s, topo, p);
+    need(spots.length > 0, 'You have nowhere to build a road.');
+    s.freeRoads = Math.min(2, piecesLeft(s, p).road);
     s.resume = s.phase;
     s.phase = 'crew';
   },
   salvage(s, topo, p, a) {
     const want = bundle(a.want);
     need(total(want) === Math.min(2, total(s.bank)), 'Choose two resources.');
-    need(has(s.bank, want), 'The supply does not have those.');
+    need(has(s.bank, want), 'The bank does not have those.');
     for (const r of RESOURCES) {
       s.bank[r] -= want[r];
       s.players[p].hand[r] += want[r];
@@ -470,7 +496,7 @@ const cardEffects = {
       other.hand[a.res] = 0;
     });
     s.players[p].hand[a.res] += got;
-    say(s, p, `${s.players[p].name} collects ${got} ${a.res} in levies.`);
+    say(s, p, `${s.players[p].name} collects ${got} ${RES_NAMES[a.res]} in levies.`);
   },
 };
 
@@ -526,44 +552,44 @@ const turnActions = {
     steal(s, a.from);
     endInterruption(s);
   },
-  causeway(s, topo, p, a) {
+  road(s, topo, p, a) {
     const free = s.phase === 'crew';
     need(free || s.phase === 'main', 'Roll the dice first.');
-    need(causewaySpots(s, topo, p).includes(a.at), 'You cannot build a causeway there.');
+    need(roadSpots(s, topo, p).includes(a.at), 'You cannot build a road there.');
     if (!free) {
-      need(has(s.players[p].hand, COSTS.causeway), 'You need 1 driftwood and 1 coral.');
-      pay(s, p, COSTS.causeway);
+      need(has(s.players[p].hand, COSTS.road), 'You need 1 wood and 1 brick.');
+      pay(s, p, COSTS.road);
     }
-    placeCauseway(s, topo, p, a.at);
-    say(s, p, `${s.players[p].name} builds a causeway.`);
+    placeRoad(s, topo, p, a.at);
+    say(s, p, `${s.players[p].name} builds a road.`);
     updateLongest(s);
-    if (free && (--s.freeCauseways === 0 || !causewaySpots(s, topo, p).length)) {
-      s.freeCauseways = 0;
+    if (free && (--s.freeRoads === 0 || !roadSpots(s, topo, p).length)) {
+      s.freeRoads = 0;
       endInterruption(s);
     }
   },
-  beacon(s, topo, p, a) {
+  town(s, topo, p, a) {
     need(s.phase === 'main', 'You cannot build right now.');
-    need(beaconSpots(s, topo, p).includes(a.at), 'You cannot build a beacon there.');
-    need(has(s.players[p].hand, COSTS.beacon), 'You need driftwood, coral, kelp and glowcap.');
-    pay(s, p, COSTS.beacon);
-    placeBeacon(s, topo, p, a.at);
-    say(s, p, `${s.players[p].name} lights a beacon.`);
+    need(townSpots(s, topo, p).includes(a.at), 'You cannot build a town there.');
+    need(has(s.players[p].hand, COSTS.town), 'You need wood, brick, wool and hay.');
+    pay(s, p, COSTS.town);
+    placeTown(s, topo, p, a.at);
+    say(s, p, `${s.players[p].name} builds a town.`);
     updateLongest(s);
   },
-  lighthouse(s, topo, p, a) {
+  castle(s, topo, p, a) {
     need(s.phase === 'main', 'You cannot build right now.');
-    need(lighthouseSpots(s, p).includes(a.at), 'Choose one of your beacons.');
-    need(has(s.players[p].hand, COSTS.lighthouse), 'You need 3 basalt and 2 glowcap.');
-    pay(s, p, COSTS.lighthouse);
-    s.buildings[a.at] = { p, kind: 'lighthouse' };
-    emit(s, { kind: 'build', p, what: 'lighthouse', at: a.at });
-    say(s, p, `${s.players[p].name} raises a lighthouse.`);
+    need(castleSpots(s, p).includes(a.at), 'Choose one of your towns.');
+    need(has(s.players[p].hand, COSTS.castle), 'You need 3 stone and 2 hay.');
+    pay(s, p, COSTS.castle);
+    s.buildings[a.at] = { p, kind: 'castle' };
+    emit(s, { kind: 'build', p, what: 'castle', at: a.at });
+    say(s, p, `${s.players[p].name} builds a castle.`);
   },
   buy(s, topo, p) {
     need(s.phase === 'main', 'You cannot buy a card right now.');
     need(s.deck.length > 0, 'There are no cards left.');
-    need(has(s.players[p].hand, COSTS.card), 'You need kelp, glowcap and basalt.');
+    need(has(s.players[p].hand, COSTS.card), 'You need wool, hay and stone.');
     pay(s, p, COSTS.card);
     const kind = s.deck.pop();
     s.players[p].cards.push({ kind, turn: s.turn });
@@ -574,16 +600,17 @@ const turnActions = {
     need(s.phase === 'main', 'You cannot trade right now.');
     need(RESOURCES.includes(a.give) && RESOURCES.includes(a.want) && a.give !== a.want, 'Choose two different resources.');
     const rate = tradeRates(s, p)[a.give];
-    need(s.players[p].hand[a.give] >= rate, `You need ${rate} ${a.give} for that.`);
-    need(s.bank[a.want] > 0, `The supply is out of ${a.want}.`);
+    need(s.players[p].hand[a.give] >= rate, `You need ${rate} ${RES_NAMES[a.give]} for that.`);
+    need(s.bank[a.want] > 0, `The bank is out of ${RES_NAMES[a.want]}.`);
     pay(s, p, { [a.give]: rate });
     s.bank[a.want]--;
     s.players[p].hand[a.want]++;
     emit(s, { kind: 'supply', p });
-    say(s, p, `${s.players[p].name} trades ${rate} ${a.give} for 1 ${a.want}.`);
+    say(s, p, `${s.players[p].name} trades ${rate} ${RES_NAMES[a.give]} for 1 ${RES_NAMES[a.want]}.`);
   },
   offer(s, topo, p, a) {
     need(s.phase === 'main', 'You cannot trade right now.');
+    need(!isExtraTurn(s), 'In an extra turn you can only trade with the bank.');
     const give = bundle(a.give);
     const want = bundle(a.want);
     fairTrade(give, want);
@@ -610,7 +637,7 @@ const turnActions = {
   },
   end(s) {
     need(s.phase === 'main', s.phase === 'roll' ? 'Roll the dice first.' : 'Finish what you are doing first.');
-    nextTurn(s);
+    if (!extraTurn(s)) nextTurn(s);
   },
 };
 
@@ -663,7 +690,7 @@ export function act(state, p, action) {
     s.winner = c;
     s.trade = null;
     emit(s, { kind: 'win', p: c });
-    say(s, c, `${s.players[c].name} wins with ${allLight(s, c)} light!`);
+    say(s, c, `${s.players[c].name} wins with ${allLight(s, c)} points!`);
   }
   s.seq++;
   return s;
@@ -674,7 +701,7 @@ export function act(state, p, action) {
 export function legalFor(s, p) {
   const topo = topologyOf(s.board);
   const none = {
-    causeway: [], beacon: [], lighthouse: [], fog: [], victims: [], cards: [],
+    road: [], town: [], castle: [], fog: [], victims: [], cards: [],
     can: {}, rates: tradeRates(s, p),
   };
   if (s.phase === 'over') return none;
@@ -682,17 +709,17 @@ export function legalFor(s, p) {
   if (p !== s.current) return { ...none, owes };
   if (s.phase === 'setup') {
     return s.setup.vertex === null
-      ? { ...none, beacon: beaconSpots(s, topo, p) }
-      : { ...none, causeway: setupCauseways(s, topo) };
+      ? { ...none, town: townSpots(s, topo, p) }
+      : { ...none, road: setupRoads(s, topo) };
   }
   const { hand } = s.players[p];
   const main = s.phase === 'main';
   const legal = {
     ...none,
     owes,
-    causeway: main || s.phase === 'crew' ? causewaySpots(s, topo, p) : [],
-    beacon: main ? beaconSpots(s, topo, p) : [],
-    lighthouse: main ? lighthouseSpots(s, p) : [],
+    road: main || s.phase === 'crew' ? roadSpots(s, topo, p) : [],
+    town: main ? townSpots(s, topo, p) : [],
+    castle: main ? castleSpots(s, p) : [],
     fog: s.phase === 'fog' ? fogSpots(s, topo) : [],
     victims: s.phase === 'steal' ? fogVictims(s, topo, s.fog) : [],
   };
@@ -700,15 +727,16 @@ export function legalFor(s, p) {
     roll: s.phase === 'roll',
     end: main,
     trade: main,
-    causeway: main && legal.causeway.length > 0 && has(hand, COSTS.causeway),
-    beacon: main && legal.beacon.length > 0 && has(hand, COSTS.beacon),
-    lighthouse: main && legal.lighthouse.length > 0 && has(hand, COSTS.lighthouse),
+    offer: main && !isExtraTurn(s),
+    road: main && legal.road.length > 0 && has(hand, COSTS.road),
+    town: main && legal.town.length > 0 && has(hand, COSTS.town),
+    castle: main && legal.castle.length > 0 && has(hand, COSTS.castle),
     buy: main && s.deck.length > 0 && has(hand, COSTS.card),
   };
   if ((main || s.phase === 'roll') && !s.cardPlayed) {
     legal.cards = [...new Set(s.players[p].cards
       .filter((c) => c.kind !== 'relic' && c.turn < s.turn).map((c) => c.kind))]
-      .filter((k) => k !== 'crew' || causewaySpots(s, topo, p).length > 0);
+      .filter((k) => k !== 'crew' || roadSpots(s, topo, p).length > 0);
   }
   return legal;
 }

@@ -1,44 +1,36 @@
-// Original icon set, drawn on a 24x24 grid.
+// Original icon set, drawn on a 24x24 grid. The five resources fill the whole grid and carry a dark
+// outline, so they read at any size and look the same on cards, prices and the board.
 
+/** What players see for each resource. The ids stay as they are in saved games. */
 export const RES_INFO = {
-  driftwood: { name: 'Driftwood', from: 'Mangrove', color: '#d99a5b' },
-  coral: { name: 'Coral', from: 'Reef', color: '#ff8a73' },
-  kelp: { name: 'Kelp', from: 'Kelp beds', color: '#a9d94f' },
-  glowcap: { name: 'Glowcap', from: 'Marsh', color: '#ffd35c' },
-  basalt: { name: 'Basalt', from: 'Crags', color: '#a9bbd3' },
-  barren: { name: 'Salt flats', from: 'Salt flats', color: '#e2d3ab' },
+  wood: { name: 'Wood', from: 'Forest' },
+  clay: { name: 'Brick', from: 'Hills' },
+  herbs: { name: 'Wool', from: 'Pasture' },
+  grain: { name: 'Hay', from: 'Hay field' },
+  stone: { name: 'Stone', from: 'Mountains' },
+  barren: { name: 'Desert', from: 'Desert' },
 };
 
+const log = (x, y) => `<path d="M${x} ${y}l8.200-4.400" stroke="#4f2a10" stroke-width="8.400" stroke-linecap="round"/><path d="M${x} ${y}l8.200-4.400" stroke="#a5652f" stroke-width="6.600" stroke-linecap="round"/>
+    <circle cx="${x}" cy="${y}" r="3.700" fill="#f1c88f" stroke="#4f2a10" stroke-width=".9"/><circle cx="${x}" cy="${y}" r="1.500" fill="none" stroke="#b9793f" stroke-width=".9"/>`;
+const brick = (x, y) => `<rect x="${x}" y="${y}" width="10.600" height="6.800" rx="1" fill="#c9502f" stroke="#64200f" stroke-width="1"/><path d="M${x + 1.300} ${y + 1.700}h8" stroke="#f0906d" stroke-width="1.500" stroke-linecap="round"/>`;
+const FLEECE = '<circle cx="10" cy="10" r="4.200"/><circle cx="14.500" cy="8.300" r="4.300"/><circle cx="18.600" cy="11" r="3.900"/><circle cx="17" cy="14.800" r="3.900"/><circle cx="11" cy="14.800" r="4"/>';
+
 const SHAPES = {
-  driftwood: `
-    <path d="M3.2 14.6 15.9 5.4l4.3 5.9L7.5 20.5z" fill="#a8693a"/>
-    <path d="m5 15.6 11.6-8.4M6.6 17.8l11.6-8.4" stroke="#7c4824" stroke-width="1.1" stroke-linecap="round"/>
-    <path d="M11 9 9.7 4.6" stroke="#a8693a" stroke-width="2.2" stroke-linecap="round"/>
-    <ellipse cx="5.4" cy="17.6" rx="2.9" ry="3.7" transform="rotate(-36 5.4 17.6)" fill="#f0c48d"/>
-    <ellipse cx="5.4" cy="17.6" rx="1.4" ry="1.9" transform="rotate(-36 5.4 17.6)" fill="none" stroke="#b97b45" stroke-width=".9"/>`,
-  coral: `
-    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 21v-8M12 16.5 7.4 12V7.6M7.4 12 4 10.4M12 13l4.6-3.6V4.8M16.6 9.4l3.5-.8M12 13V6" stroke="#b93f3c" stroke-width="4"/>
-      <path d="M12 21v-8M12 16.5 7.4 12V7.6M7.4 12 4 10.4M12 13l4.6-3.6V4.8M16.6 9.4l3.5-.8M12 13V6" stroke="#ff8a73" stroke-width="2.4"/>
-    </g>`,
-  kelp: `
-    <g fill="none" stroke-linecap="round">
-      <path d="M12 21.5c-3-4 3-6.200 0-10.200s2.200-5.600.4-8.800" stroke="#4e7f1f" stroke-width="2"/>
-    </g>
-    <path d="M12 18.500c-4.500.8-7-1-7.800-4 3.600-.5 6.300.7 7.800 4z" fill="#8cc63c"/>
-    <path d="M12.600 15c4.300.6 6.700-1.400 7.200-4.400-3.500-.3-6.100 1.200-7.200 4.400z" fill="#a9d94f"/>
-    <path d="M11.600 10.600C8 10.700 6 8.700 5.800 6c3-.1 5.100 1.500 5.800 4.600z" fill="#a9d94f"/>
-    <path d="M12.900 8c3 .2 4.900-1.400 5.100-3.900-2.600 0-4.400 1.300-5.100 3.900z" fill="#8cc63c"/>`,
-  glowcap: `
-    <path d="M9.700 12.500h4.600l.9 7.300c.2 1.300-6.600 1.300-6.400 0z" fill="#f7ecd2"/>
-    <path d="M12.500 12.500h1.800l.9 7.300c.1.700-1.500 1-3 1z" fill="#d9c7a0"/>
-    <path d="M2.600 12.800C2.600 7 6.800 3 12 3s9.400 4 9.400 9.800c0 1.700-18.800 1.700-18.800 0z" fill="#f7b52c"/>
-    <path d="M4.400 10.600C5.200 6.700 8.200 4.400 12 4.400" stroke="#ffe9a8" stroke-width="1.300" fill="none" stroke-linecap="round"/>
-    <circle cx="9" cy="8.600" r="1.500" fill="#fff3c9"/><circle cx="14.800" cy="7.300" r="1.200" fill="#fff3c9"/><circle cx="16.800" cy="10.800" r="1.200" fill="#fff3c9"/>`,
-  basalt: `
-    <path d="m8 8.500 3.800-2.200 3.800 2.200V21H8z" fill="#5d7090"/><path d="m8 8.500 3.800-2.200 3.800 2.200-3.800 2.200z" fill="#c5d3e6"/><path d="M11.800 10.700 15.600 8.500V21h-3.800z" fill="#435370"/>
-    <path d="m3 13.500 3.400-2 3.400 2V21H3z" fill="#6d82a4"/><path d="m3 13.500 3.400-2 3.400 2-3.400 2z" fill="#d7e2f0"/><path d="m6.400 15.500 3.400-2V21H6.400z" fill="#4e6080"/>
-    <path d="m13.800 15 3.500-2 3.500 2v6h-7z" fill="#7a90b3"/><path d="m13.800 15 3.500-2 3.500 2-3.500 2z" fill="#e3ecf7"/><path d="m17.300 17 3.500-2v6h-3.500z" fill="#566a8c"/>`,
+  wood: `${log(11.900, 18.600)}${log(4.700, 18.600)}${log(8.300, 11.900)}`,
+  clay: `${brick(1, 13.700)}${brick(12.300, 13.700)}${brick(6.700, 6.100)}`,
+  herbs: `
+    <path d="M10.500 17v5M17 17v5" stroke="#3a322c" stroke-width="2.300" stroke-linecap="round"/>
+    <g fill="#5d554c" stroke="#5d554c" stroke-width="1.900">${FLEECE}</g><g fill="#fffdf6">${FLEECE}<circle cx="14" cy="12" r="4.500"/></g>
+    <path d="M11 13.700q1.700 1.500 3.300 0M15.300 10.200q1.500 1.400 3 0" stroke="#cfc6b6" stroke-width="1" fill="none" stroke-linecap="round"/>
+    <ellipse cx="5.300" cy="11.600" rx="3.300" ry="4.200" transform="rotate(24 5.300 11.600)" fill="#3a322c"/><path d="M7 7.600l3-.6-1.700 2.700z" fill="#3a322c"/><circle cx="4.900" cy="10.600" r=".85" fill="#fff"/>`,
+  grain: `
+    <path d="M3.200 5.500 6.600 3l2.200 1.300L12 1.800l3.200 2.500L17.400 3l3.400 2.500L15.300 13l5 9H3.700l5-9z" fill="#f6bd36" stroke="#7d4e0a" stroke-width="1.100" stroke-linejoin="round"/>
+    <path d="M6.400 5.800l4 6M12 4.500v7.300M17.600 5.800l-4 6M10.300 15.200l-3 5M12 15.200v5.200M13.700 15.200l3 5" stroke="#c07f14" stroke-width="1.200" stroke-linecap="round"/>
+    <rect x="7.600" y="11.700" width="8.800" height="2.900" rx="1.400" fill="#b5442a" stroke="#64200f" stroke-width=".9"/>`,
+  stone: `
+    <path d="M1.500 18.500 4 11.200l6-7 6.300 1.600 5.200 6.700 1 6.500-3.300 3H4z" fill="#8492a6" stroke="#38424f" stroke-width="1.100" stroke-linejoin="round"/>
+    <path d="M10 4.200l6.300 1.600-3.100 5.700-5.700.8L4 11.200z" fill="#c9d2de"/><path d="M13.200 11.500l3.100-5.700 5.200 6.700-3 3.300z" fill="#a3afc0"/><path d="M13.200 11.500l5.300 4.300.7 6H11z" fill="#6b788c"/>`,
   any: `
     <circle cx="12" cy="12" r="8.500" fill="none" stroke="#5b4322" stroke-width="2"/>
     <path d="M12 3.500v17M3.500 12h17M6 6l12 12M18 6 6 18" stroke="#5b4322" stroke-width="1.300"/><circle cx="12" cy="12" r="2.400" fill="#5b4322"/>`,
@@ -56,15 +48,10 @@ const SHAPES = {
     <ellipse cx="12" cy="12" rx="8" ry="3" fill="#f2b632"/><ellipse cx="12" cy="9" rx="8" ry="3" fill="#b27a16"/><ellipse cx="12" cy="7.500" rx="8" ry="3" fill="#ffd35c"/><ellipse cx="12" cy="7.500" rx="4" ry="1.300" fill="#f2b632"/>`,
   relic: `
     <path d="M12 2.500 14.700 9l6.800.6-5.200 4.500 1.600 6.700-5.900-3.600-5.900 3.600 1.600-6.700L2.500 9.600 9.300 9z" fill="#b98cff"/><path d="M12 2.500v14.700l-5.900 3.600 1.600-6.700L2.500 9.600 9.300 9z" fill="#d6baff"/><circle cx="12" cy="11.800" r="2.100" fill="#fff3d1"/>`,
-  causeway: `
+  road: `
     <path d="m2.500 16.500 19-9v4l-19 9z" fill="currentColor"/><path d="m2.500 16.500 19-9" stroke="#fff" stroke-opacity=".6" stroke-width="1.200"/>
     <path d="m7 14.500v3.900M12 12v4M17 9.700v3.900" stroke="#0b1826" stroke-opacity=".5" stroke-width="1.200"/>`,
-  beacon: `
-    <path d="M6.500 20.500 8 11h8l1.500 9.500z" fill="currentColor"/><path d="M6 11h12l-1.200-2.500H7.200z" fill="currentColor"/><path d="M12 11h4l1.500 9.500H12z" fill="#0b1826" fill-opacity=".22"/>
-    <path d="M12 1.800c2.600 2.600 3 4.700 0 6.700-3-2-2.600-4.100 0-6.700z" fill="#ffd35c"/>`,
-  lighthouse: `
-    <path d="M7 21.500 9 9h6l2 12.500z" fill="currentColor"/><path d="m8.300 13.500 7.400 0 .5 3.200H7.800z" fill="#fff" fill-opacity=".75"/><path d="M12 9h3l2 12.500h-5z" fill="#0b1826" fill-opacity=".2"/>
-    <path d="M9 5.200h6V9H9z" fill="#ffe08a"/><path d="M8.300 5.200 12 2l3.700 3.200zM8 8.600h8v1H8z" fill="currentColor"/><path d="M8 6.800 2 5v4.200zM16 6.800 22 5v4.200z" fill="#ffd35c" fill-opacity=".55"/>`,
+  run: `<path d="M3 18.500c4.500 0 4.500-6 9-6s4.500-6 9-6" fill="none" stroke="currentColor" stroke-width="3.600" stroke-linecap="round" stroke-dasharray="4.600 5"/>`,
   light: `
     <path d="M12 2c4.800 4.700 6.500 7.500 6.500 11.300 0 4.400-2.900 7.700-6.500 7.700s-6.500-3.300-6.500-7.700C5.500 9.500 7.200 6.700 12 2z" fill="#ffb636"/><path d="M12 9c2.300 2.500 3.200 4 3.200 6 0 2.300-1.400 4-3.200 4s-3.200-1.700-3.200-4c0-2 .9-3.500 3.200-6z" fill="#fff0c2"/>`,
   hand: `
@@ -81,6 +68,9 @@ const SHAPES = {
   log: `<path d="M5 6.500h14M5 12h14M5 17.500h9" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>`,
   menu: `<circle cx="5.500" cy="12" r="1.800" fill="currentColor"/><circle cx="12" cy="12" r="1.800" fill="currentColor"/><circle cx="18.500" cy="12" r="1.800" fill="currentColor"/>`,
   fit: `<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>`,
+  share: `<path d="M12 14.500V3.500M8 7l4-3.800L16 7M7 11H5v10h14V11h-2" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>`,
+  qr: `<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 14h2.500v2.500H14zM17.500 17.500H20V20h-2.500z" fill="currentColor"/>`,
+  check: `<path d="m5 12.500 4.500 4.500L19 7.500" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>`,
   close: `<path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>`,
   shuffle: `<path d="M3 7h3.500c5 0 6 10 11 10H21M3 17h3.500c1.800 0 3-1.300 4-3M13.500 10c1-1.700 2.200-3 4-3H21M18.500 4.500 21 7l-2.500 2.500M18.500 14.500 21 17l-2.500 2.500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
 };

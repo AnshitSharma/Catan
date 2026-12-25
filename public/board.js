@@ -1,6 +1,6 @@
-// Draws the board as SVG: land, sea shelf, harbours, pieces, fog and the spots you can click.
+// Draws the board as SVG: sea tiles, land, beaches, harbours, pieces, fog and the spots you can click.
 
-import { topologyOf, UX, UY } from './engine/geometry.js';
+import { coastLoops, topologyOf, UX, UY } from './engine/geometry.js';
 import { PIPS } from './engine/maps.js';
 import { shape, RES_INFO } from './icons.js';
 
@@ -18,177 +18,181 @@ export const PLAYER_COLORS = {
   rose: { main: '#ec5fc5', dark: '#8c2371', light: '#ffb3e8' },
 };
 
+// Base colours remain visible while the terrain artwork loads.
 const LAND = {
-  driftwood: ['#3f8a5c', '#23593f', '#163c2b'],
-  coral: ['#e8937a', '#b8574c', '#74302d'],
-  kelp: ['#b4d162', '#7ea338', '#4c6a1d'],
-  glowcap: ['#7d63b8', '#4f3a86', '#302257'],
-  basalt: ['#8397b3', '#566983', '#333f54'],
-  barren: ['#efe2bd', '#cfba87', '#8d7a50'],
-  hidden: ['#2b4560', '#182c42', '#0d1a29'],
+  wood: '#5fa866', clay: '#e8a07b', herbs: '#b3da6c', grain: '#f7d977',
+  stone: '#b9c3d0', barren: '#efdfb2', hidden: '#47637f',
 };
 
-function seeded(n) {
-  let a = (n * 2654435761 + 12345) >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+const hexPoints = (scale) => [[0, -2], [1, -1], [1, 1], [0, 2], [-1, 1], [-1, -1]]
+  .map(([x, y]) => `${(X(x) * scale).toFixed(1)},${(Y(y) * scale).toFixed(1)}`).join(' ');
+
+// ---------------------------------------------------------------- scenery
+
+// Separate the red paint from the timber and cream plaster before tinting it.
+function enamel(color, hex) {
+  const channels = hex.slice(1).match(/../g).map(n => parseInt(n, 16) / 255);
+  const tint = channels.map(v => `${v} ${1-v} 0 0 0`).join(' ');
+  return `<filter id="paint-${color}" color-interpolation-filters="sRGB">
+    <feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 4 -10 6 1 -1.2" result="mask"/>
+    <feColorMatrix in="SourceGraphic" values="${tint} 0 0 0 1 0"/>
+    <feComposite in2="mask" operator="in"/>
+    <feComposite in2="SourceGraphic" operator="over"/>
+  </filter>`;
 }
-
-const hexPoints = (scale, dy = 0) => [[0, -2], [1, -1], [1, 1], [0, 2], [-1, 1], [-1, -1]]
-  .map(([x, y]) => `${(X(x) * scale).toFixed(1)},${(Y(y) * scale + dy).toFixed(1)}`).join(' ');
-
-/** Scattered positions that leave the middle free for the number token. */
-function ringSpots(rand, count, near = 0.52, far = 0.68) {
-  const turn = rand() * Math.PI * 2;
-  return Array.from({ length: count }, (_, i) => {
-    const a = turn + ((i + (rand() - 0.5) * 0.45) / count) * Math.PI * 2;
-    const d = (near + rand() * (far - near)) * S;
-    return { x: Math.cos(a) * d, y: Math.sin(a) * d };
-  }).sort((a, b) => a.y - b.y);
-}
-const at = (p, body, scale = 1) => `<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${scale.toFixed(2)})">${body}</g>`;
-
-const SCENERY = {
-  driftwood(rand) {
-    return ringSpots(rand, 10).map((p) => {
-      const green = ['#2f7a4d', '#3c9460', '#24633f'][Math.floor(rand() * 3)];
-      return at(p, `<ellipse cx="2" cy="4" rx="10" ry="3.500" fill="#0c2a1c" opacity=".45"/>
-        <path d="M-1 4c0-5 0-7 1-10M-1-1l-5 5M0-1l5 5" stroke="#6b4326" stroke-width="1.800" fill="none" stroke-linecap="round"/>
-        <circle cx="-5" cy="-7" r="5.500" fill="${green}"/><circle cx="5" cy="-7" r="5.500" fill="${green}"/><circle cy="-11" r="6.500" fill="${green}"/>
-        <circle cx="-2" cy="-13" r="3.300" fill="#7fd08d" opacity=".5"/>`, 0.8 + rand() * 0.4);
-    }).join('');
-  },
-  coral(rand) {
-    return ringSpots(rand, 8).map((p) => {
-      const c = ['#ff6f61', '#ffb199', '#ffd1a6', '#e8456b'][Math.floor(rand() * 4)];
-      return at(p, `<ellipse cy="4" rx="10" ry="3.500" fill="#4a1717" opacity=".4"/>
-        <path d="M0 4v-9M0 0l-6-5v-5M0-2l6-4v-6M0-5l-1-8M-6-5l-4-1M6-6l4 0" stroke="#7a2626" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M0 4v-9M0 0l-6-5v-5M0-2l6-4v-6M0-5l-1-8M-6-5l-4-1M6-6l4 0" stroke="${c}" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`, 0.75 + rand() * 0.4);
-    }).join('');
-  },
-  kelp(rand) {
-    return ringSpots(rand, 11).map((p) => {
-      const lean = (rand() - 0.5) * 8;
-      const c = ['#3f7d23', '#2f6620', '#5a9a2c'][Math.floor(rand() * 3)];
-      return at(p, `<ellipse cy="4" rx="8" ry="2.800" fill="#2c4310" opacity=".35"/>
-        <g fill="none" stroke-linecap="round" stroke="${c}" stroke-width="3.200"><path d="M0 4c-4-5 3-8 ${lean / 2}-13s${lean}-3 ${lean}-7"/><path d="M-4 4c-3-4 1-6-3-11"/><path d="M4 4c3-4-1-6 3-12"/></g>
-        <path d="M0 4c-4-5 3-8 ${lean / 2}-13" stroke="#e2f59a" stroke-width="1" fill="none" opacity=".7"/>`, 0.75 + rand() * 0.35);
-    }).join('');
-  },
-  glowcap(rand) {
-    return ringSpots(rand, 8).map((p) => at(p, `<circle cy="-6" r="17" fill="url(#lr-glow)" opacity=".75"/>
-        <ellipse cy="4" rx="8" ry="2.600" fill="#1c1236" opacity=".5"/>
-        <path d="M-2.300-5h4.600l1 9h-6.600z" fill="#f4e8cd"/><path d="M-9-4c0-7 4-11 9-11s9 4 9 11c0 1.600-18 1.600-18 0z" fill="#ffc23d"/>
-        <path d="M-7-6c1-4 3-6.500 6.500-7" stroke="#fff2c0" stroke-width="1.400" fill="none" stroke-linecap="round"/>
-        <circle cx="-2" cy="-8.500" r="1.400" fill="#fff6d8"/><circle cx="4" cy="-7.500" r="1.200" fill="#fff6d8"/>`, 0.6 + rand() * 0.6)).join('');
-  },
-  basalt(rand) {
-    return ringSpots(rand, 8, 0.54, 0.68).map((p) => {
-      const column = (x, y, h) => `<path d="M${x - 5} ${y - h}v${h}l5 3 5-3v-${h}z" fill="#4a5a74"/><path d="M${x} ${y - h + 3}v${h}l5-3v-${h}z" fill="#333f55"/><path d="M${x - 5} ${y - h}l5-3 5 3-5 3z" fill="#c8d6e8"/>`;
-      return at(p, `<ellipse cy="4" rx="12" ry="4" fill="#1c2534" opacity=".45"/>${column(-4, 0, 9 + rand() * 8)}${column(5, 1, 6 + rand() * 8)}${column(0, 4, 4 + rand() * 5)}`, 0.75 + rand() * 0.35);
-    }).join('');
-  },
-  barren(rand) {
-    const cracks = ringSpots(rand, 7, 0.45, 0.62).map((p) =>
-      at(p, `<path d="M-9 1l6-4 5 3 7-3M-3-3l-1-6M2 0l1 7" stroke="#a8925e" stroke-width="1.300" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`, 0.8 + rand() * 0.5)).join('');
-    const crystals = ringSpots(rand, 4).map((p) =>
-      at(p, `<path d="M-6 4-3-6l3 10zM-1 4l3-13 4 13z" fill="#fffaf0"/><path d="M2-9l4 13H2z" fill="#d6dfe6"/>`, 0.7 + rand() * 0.3)).join('');
-    return cracks + crystals;
-  },
-  hidden(rand) {
-    const stars = Array.from({ length: 12 }, () => {
-      const a = rand() * Math.PI * 2;
-      const d = (0.3 + rand() * 0.4) * S;
-      return `<circle cx="${(Math.cos(a) * d).toFixed(1)}" cy="${(Math.sin(a) * d).toFixed(1)}" r="${(0.6 + rand()).toFixed(1)}" fill="#cfe4ff" opacity="${(0.3 + rand() * 0.5).toFixed(2)}"/>`;
-    }).join('');
-    return `${stars}<text class="unknown" text-anchor="middle" y="12">?</text>`;
-  },
-};
 
 const defs = `<defs>
-  ${Object.entries(LAND).map(([k, [a, b]]) => `<radialGradient id="lr-${k}" cx="42%" cy="32%" r="75%"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient>`).join('')}
-  <radialGradient id="lr-glow"><stop offset="0" stop-color="#ffd35c" stop-opacity=".75"/><stop offset="1" stop-color="#ffd35c" stop-opacity="0"/></radialGradient>
-  <radialGradient id="lr-token" cx="40%" cy="30%" r="80%"><stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#e6d3a8"/></radialGradient>
-  <radialGradient id="lr-mist"><stop offset="0" stop-color="#eef5fb" stop-opacity=".95"/><stop offset=".55" stop-color="#b9cbdb" stop-opacity=".72"/><stop offset="1" stop-color="#90a7bb" stop-opacity="0"/></radialGradient>
-  <linearGradient id="lr-beam"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".75"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></linearGradient>
+  ${Object.entries(PLAYER_COLORS).filter(([c]) => !['red','ivory'].includes(c)).map(([c,p]) => enamel(c,p.main)).join('')}
+  <linearGradient id="sunlight" x2=".72" y2="1">
+    <stop stop-color="#ffda86" stop-opacity=".22"/><stop offset=".48" stop-color="#ffda86" stop-opacity="0"/>
+    <stop offset="1" stop-color="#231429" stop-opacity=".28"/>
+  </linearGradient>
+  <linearGradient id="gilt" x2=".55" y2="1">
+    <stop stop-color="#ffefb3"/><stop offset=".5" stop-color="#e8ab50"/><stop offset="1" stop-color="#98561e"/>
+  </linearGradient>
+  <linearGradient id="pin"><stop stop-color="#623201"/><stop offset=".32" stop-color="#ffdf77"/><stop offset=".7" stop-color="#bf750d"/><stop offset="1" stop-color="#5a2a03"/></linearGradient>
+  <linearGradient id="edge"><stop stop-color="#bc803e"/><stop offset=".26" stop-color="#f6ca88"/><stop offset=".72" stop-color="#d69850"/><stop offset="1" stop-color="#8e5426"/></linearGradient>
+  <radialGradient id="contact"><stop stop-color="#1c0e06" stop-opacity=".96"/><stop offset=".59" stop-color="#231107" stop-opacity=".7"/><stop offset="1" stop-color="#301605" stop-opacity="0"/></radialGradient>
+  <clipPath id="tile-cut"><polygon points="${hexPoints(1)}"/></clipPath>
+  <radialGradient id="porcelain" cx=".35" cy=".23" r=".8"><stop stop-color="#fff9e6"/><stop offset=".87" stop-color="#f8dfb3"/><stop offset="1" stop-color="#dca968"/></radialGradient>
+  <radialGradient id="brass" cx=".3" cy=".2" r=".75"><stop stop-color="white"/><stop offset=".42" stop-color="#ffcb56"/><stop offset="1" stop-color="#944806"/></radialGradient>
 </defs>`;
+
+/** A smooth beach that follows the outside of the tiles. */
+function shoreline(topo) {
+  const away = (x, y, tiles, by) => {
+    const cx = tiles.reduce((n, t) => n + X(topo.tiles[t].cx), 0) / tiles.length;
+    const cy = tiles.reduce((n, t) => n + Y(topo.tiles[t].cy), 0) / tiles.length;
+    const d = Math.hypot(x - cx, y - cy) || 1;
+    return [x + ((x - cx) / d) * by, y + ((y - cy) / d) * by];
+  };
+  return coastLoops(topo).map((loop) => {
+    const pts = [];
+    loop.forEach((id, i) => {
+      const e = topo.edges[id];
+      const after = topo.edges[loop[(i + 1) % loop.length]];
+      const [a, b] = [topo.verts[e.a], topo.verts[e.b]];
+      pts.push(away((X(a.x) + X(b.x)) / 2, (Y(a.y) + Y(b.y)) / 2, e.tiles, 9));
+      const corner = topo.verts[[e.a, e.b].find((v) => v === after.a || v === after.b)];
+      pts.push(away(X(corner.x), Y(corner.y), corner.tiles, 9));
+    });
+    const n = pts.length;
+    const f = (v) => v.toFixed(1);
+    return `M${pts[0].map(f)}${pts.map((p, i) => {
+      const [p0, p2, p3] = [pts[(i - 1 + n) % n], pts[(i + 1) % n], pts[(i + 2) % n]];
+      return `C${f(p[0] + (p2[0] - p0[0]) / 6)} ${f(p[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p[0]) / 6)} ${f(p2[1] - (p3[1] - p[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
+    }).join('')}Z`;
+  }).join('');
+}
+
+function coastLayer(topo) {
+  const d = shoreline(topo);
+  return `<g class="coast" stroke-linejoin="round" fill-rule="evenodd">
+    <path class="shelf" d="${d}" stroke-width="24"/>
+    <path d="${d}" fill="none" stroke="#d6fff9" stroke-width="8" opacity=".52" style="filter:blur(2px)"/>
+    <path class="cliff" d="${d}" transform="translate(1 5)"/><path class="sand" d="${d}"/></g>`;
+}
 
 function landLayers(topo, board) {
   const each = (fn) => topo.tiles.map((t) => `<g transform="translate(${X(t.cx)} ${Y(t.cy)})">${fn(board.tiles[t.id], t)}</g>`).join('');
-  const kind = (tile) => (tile.hidden ? 'hidden' : tile.res);
-  return `
-    <g class="shelf">${each(() => `<polygon points="${hexPoints(1.42, 6)}"/>`)}</g>
-    <g class="shelf near">${each(() => `<polygon points="${hexPoints(1.23, 5)}"/>`)}</g>
-    <g class="cliff">${each(() => `<polygon points="${hexPoints(1.09, 11)}"/>`)}</g>
-    <g class="sand">${each(() => `<polygon points="${hexPoints(1.09)}"/>`)}</g>
-    <g>${each((tile, t) => {
-    const k = kind(tile);
+  return `<g>${each((tile, t) => {
+    const k = tile.hidden ? 'hidden' : tile.res;
+    // Vary the visible patch without mirroring the direction of the sunlight.
+    const size = 123 + (t.id * 7 % 16);
+    const x = -size / 2 + (t.id * 11 % 15) - 7;
     const label = tile.hidden ? 'Uncharted' : `${RES_INFO[tile.res].from}${tile.num ? `, ${tile.num}` : ''}`;
-    return `<g class="tile" data-tile="${t.id}"><title>${label}</title>
-        <polygon points="${hexPoints(0.95, 3)}" fill="${LAND[k][2]}"/>
-        <polygon class="face" points="${hexPoints(0.95)}" fill="url(#lr-${k})"/>
-        <polygon points="${hexPoints(0.9)}" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.500"/>
-        ${SCENERY[k](seeded(t.id * 31 + t.cx * 7 + t.cy + 97))}
-        <polygon class="flash" points="${hexPoints(0.95)}"/></g>`;
+    return `<g class="tile" data-tile="${t.id}" style="--i:${t.id}"><title>${label}</title>
+        <polygon points="${hexPoints(1)}" fill="${LAND[k]}"/>
+        ${tile.hidden ? '<text class="unknown" text-anchor="middle" y="15">?</text>' :
+          `<image href="art/sun-${k}.svg" x="${x}" y="${-size/2}" width="${size}" height="${size}" clip-path="url(#tile-cut)"/>`}
+        <polygon fill="url(#sunlight)" points="${hexPoints(1)}"/>
+        <polygon class="joint" points="${hexPoints(.97)}"/>
+        <polygon class="terrain-edge" points="${hexPoints(1)}"/>
+        <polygon class="flash" points="${hexPoints(.98)}"/></g>`;
   })}</g>
+    <g class="seams">${each(() => `<polygon points="${hexPoints(1)}"/>`)}</g>
     <g>${each((tile, t) => (tile.num ? token(tile.num, t.id) : ''))}</g>`;
 }
 
 function token(num, id) {
   const hot = num === 6 || num === 8;
   const pips = PIPS[num];
-  const dots = Array.from({ length: pips }, (_, i) => `<circle cx="${((i - (pips - 1) / 2) * 5).toFixed(1)}" cy="11.500" r="1.700"/>`).join('');
-  return `<g class="token${hot ? ' hot' : ''}" data-token="${id}"><circle cy="2.500" r="19.500" fill="#0b1826" opacity=".4"/><circle r="19" fill="url(#lr-token)" stroke="#8a6d3a" stroke-width="1.500"/>
-    <text text-anchor="middle" y="5.500">${num}</text>${dots}</g>`;
+  const dots = Array.from({ length: pips }, (_, i) => `<circle class="pip" cx="${((i - (pips - 1) / 2) * 5.400).toFixed(1)}" cy="12.800" r="2.050"/>`).join('');
+  return `<g class="token${hot ? ' hot' : ''}" data-token="${id}" transform="translate(0 1) scale(.84)" style="--i:${id}"><circle class="rim" cy="2.2" r="20.2" fill="url(#edge)"/><circle r="20" fill="url(#porcelain)" stroke="#ffedc3" stroke-width=".65"/>
+    <text text-anchor="middle" y="6.500">${num}</text>${dots}</g>`;
 }
 
-function harbourLayer(topo, board) {
-  return board.ports.map(({ edge, type }) => {
+const SIGN = 22; // radius of a harbour sign
+
+/** Where each harbour sign stands: straight out from its coast, then nudged until no two signs touch. */
+export function harbourSpots(topo, ports) {
+  const spots = ports.map(({ edge }) => {
     const e = topo.edges[edge];
     const [a, b] = [topo.verts[e.a], topo.verts[e.b]];
     const t = topo.tiles[e.tiles[0]];
-    const mx = (X(a.x) + X(b.x)) / 2;
-    const my = (Y(a.y) + Y(b.y)) / 2;
-    const dx = mx - X(t.cx);
-    const dy = my - Y(t.cy);
+    const [mx, my] = [(X(a.x) + X(b.x)) / 2, (Y(a.y) + Y(b.y)) / 2];
+    const [dx, dy] = [mx - X(t.cx), my - Y(t.cy)];
     const len = Math.hypot(dx, dy);
-    const px = mx + (dx / len) * 38;
-    const py = my + (dy / len) * 38;
+    return { x: mx + (dx / len) * 44, y: my + (dy / len) * 44 };
+  });
+  const apart = (p, x, y, min, share) => {
+    const [dx, dy] = [p.x - x, p.y - y];
+    const d = Math.hypot(dx, dy) || 1;
+    if (d >= min) return false;
+    p.x += (dx / d) * (min - d) * share;
+    p.y += (dy / d) * (min - d) * share;
+    return true;
+  };
+  for (let round = 0, moved = true; moved && round < 200; round++) {
+    moved = false;
+    for (const p of spots) {
+      for (const q of spots) if (p !== q && apart(p, q.x, q.y, SIGN * 2 + 3, 0.5)) moved = true;
+    }
+    if (moved) for (const p of spots) for (const t of topo.tiles) apart(p, X(t.cx), Y(t.cy), 70, 0.6);
+  }
+  return spots;
+}
+
+function harbourLayer(topo, board, part) {
+  const spots = harbourSpots(topo, board.ports);
+  return board.ports.map(({ edge, type }, i) => {
+    const e = topo.edges[edge];
+    const [a, b] = [topo.verts[e.a], topo.verts[e.b]];
+    const { x: px, y: py } = spots[i];
     const pier = (v) => `<path d="M${X(v.x)} ${Y(v.y)}L${px.toFixed(1)} ${py.toFixed(1)}"/>`;
-    const label = type === 'any' ? 'Harbour: any 3 alike for 1' : `Harbour: 2 ${type} for 1`;
-    return `<g class="harbour"><title>${label}</title><g class="pier under">${pier(a)}${pier(b)}</g><g class="pier">${pier(a)}${pier(b)}</g>
-      <g transform="translate(${px.toFixed(1)} ${py.toFixed(1)})"><circle cy="2.500" r="17.500" fill="#0b1826" opacity=".45"/><circle r="17" class="plate"/>
-      <g transform="translate(-9 -14) scale(.75)">${shape(type)}</g><text text-anchor="middle" y="13">${type === 'any' ? '3:1' : '2:1'}</text></g></g>`;
+    const label = type === 'any' ? 'Harbour: any 3 alike for 1' : `Harbour: 2 ${RES_INFO[type].name.toLowerCase()} for 1`;
+    if (part === 'piers') return `<g class="harbour"><g class="pier under">${pier(a)}${pier(b)}</g><g class="pier">${pier(a)}${pier(b)}</g></g>`;
+    return `<g class="harbour"><title>${label}</title><g transform="translate(${px.toFixed(1)} ${py.toFixed(1)})"><circle r="${SIGN}" class="plate"/>
+      ${type === 'any' ? '<text class="any" text-anchor="middle" y="7">3:1</text>' : `<g transform="translate(-13 -19) scale(1.080)">${shape(type)}</g><text text-anchor="middle" y="17">2:1</text>`}</g></g>`;
   }).join('');
 }
 
 function ferryLayer(topo) {
   return topo.edges.filter((e) => e.ferry).map((e) => {
     const [a, b] = [topo.verts[e.a], topo.verts[e.b]];
-    return `<g class="ferry"><title>Ferry crossing: build a causeway here to link the islands</title><path d="M${X(a.x)} ${Y(a.y)}L${X(b.x)} ${Y(b.y)}"/>
+    return `<g class="ferry"><title>Ferry crossing: build a road here to link the islands</title><path d="M${X(a.x)} ${Y(a.y)}L${X(b.x)} ${Y(b.y)}"/>
       <circle cx="${X(a.x)}" cy="${Y(a.y)}" r="5"/><circle cx="${X(b.x)}" cy="${Y(b.y)}" r="5"/></g>`;
   }).join('');
 }
 
-function bounds(topo, pad = 1.35) {
+function bounds(topo, across, down = across, below = down) {
   const xs = topo.verts.map((v) => X(v.x));
   const ys = topo.verts.map((v) => Y(v.y));
-  const p = pad * S;
-  const x = Math.min(...xs) - p;
-  const y = Math.min(...ys) - p;
-  return { x, y, w: Math.max(...xs) + p - x, h: Math.max(...ys) + p - y };
+  const x = Math.min(...xs) - across * S;
+  const y = Math.min(...ys) - down * S;
+  return { x, y, w: Math.max(...xs) + across * S - x, h: Math.max(...ys) + below * S - y };
 }
+const WHOLE = [1.2, 1.2];
+const SNUG = [1.15, 1.12, 1.18];
 
 /** A still picture of a board, for the lobby. */
-export function boardPicture(board) {
+export function boardPicture(board, { buildings = [], roads = [] } = {}) {
   const topo = topologyOf(board);
-  const b = bounds(topo, 1.15);
-  return `<svg class="board still" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" role="img" aria-label="Preview of ${board.name}">${defs}${ferryLayer(topo)}${landLayers(topo, board)}${harbourLayer(topo, board)}</svg>`;
+  const b = bounds(topo, ...WHOLE);
+  const at = (v) => `translate(${X(topo.verts[v].x)} ${Y(topo.verts[v].y)})`;
+  const pieces = roads.map(([e, color]) => `<g class="road">${roadArt(topo, e, color)}</g>`).join('')
+    + buildings.map(([v, kind, color]) => `<g class="building" transform="${at(v)}">${pieceArt(kind, color)}</g>`).join('');
+  return `<svg class="board still" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" role="img" aria-label="Preview of ${board.name}">${defs}${coastLayer(topo)}${ferryLayer(topo)}${harbourLayer(topo, board, 'piers')}${landLayers(topo, board)}${harbourLayer(topo, board, 'signs')}${pieces}</svg>`;
 }
 
 /** A tiny silhouette for the map picker. */
@@ -198,44 +202,63 @@ export function mapSilhouette(hexes) {
   return `<svg viewBox="${b.x} ${b.y} ${b.w} ${b.h}" aria-hidden="true">${topo.tiles.map((t) => `<polygon transform="translate(${X(t.cx)} ${Y(t.cy)})" points="${hexPoints(0.94)}"/>`).join('')}</svg>`;
 }
 
-function causewayArt(topo, id, color) {
+function roadArt(topo, id, color) {
   const e = topo.edges[id];
   const [a, b] = [topo.verts[e.a], topo.verts[e.b]];
   const [x1, y1, x2, y2] = [X(a.x), Y(a.y), X(b.x), Y(b.y)];
-  const cut = e.ferry ? 0.1 : 0.17;
+  const cut = e.ferry ? 0.08 : 0.025;
   const p = (f) => `${(x1 + (x2 - x1) * f).toFixed(1)} ${(y1 + (y2 - y1) * f).toFixed(1)}`;
   const d = `M${p(cut)}L${p(1 - cut)}`;
+  return beam(d, color, e.ferry ? [p(cut), p(1 - cut)] : [p(0), p(1)]);
+}
+
+export function beam(d, color, ends) {
   const c = PLAYER_COLORS[color];
-  return `<path d="${d}" stroke="#08131f" stroke-width="14" opacity=".85"/><path d="${d}" stroke="${c.dark}" stroke-width="11"/>
-    <path d="${d}" stroke="${c.main}" stroke-width="8"/><path d="${d}" stroke="${c.light}" stroke-width="2" stroke-dasharray="1 6" opacity=".9"/>`;
+  // Extrude each beam downwards. Highlight the edge facing the light.
+  const layer = (stroke, width, x, y, opacity = 1) =>
+    `<path class="lay" pathLength="1" d="${d}" transform="translate(${x} ${y})" stroke="${stroke}" stroke-width="${width}" opacity="${opacity}" stroke-linecap="round"/>`;
+  const pins = ends.map(at => `<g transform="translate(${at})">
+    <rect x="-3.4" y="-2" width="6.8" height="6.2" rx="2" fill="url(#pin) #b27722"/>
+    <circle cy="-2" r="3.55" fill="url(#brass) #e4a643" stroke="#9a580f" stroke-width=".45"/>
+    <ellipse cx="-1" cy="-3.4" rx="1.25" ry=".72" fill="#fff9d4"/>
+  </g>`).join('');
+  return `<g class="beam-shadow">${layer('#1a0c03', 11, 3.2, 5, .6)}</g>`
+    + layer('#391908', 9.4, .6, 2.5, .84) + layer(c.dark, 9, .25, 1.8)
+    + layer(c.main, 8.7, 0, .5, .45) + layer(c.light, 8.7, -.38, -1.6)
+    + layer(c.main, 8, 0, -1) + layer('#fff4cb', 6, -.45, -1.75, .22)
+    + layer('#fff9da', .35, -1.2, -2.6, .48) + pins;
 }
 
 export function pieceArt(kind, color) {
-  const c = PLAYER_COLORS[color];
-  const ink = 'stroke="#08131f" stroke-width="2" stroke-linejoin="round"';
-  if (kind === 'beacon') {
-    return `<ellipse cy="6" rx="15" ry="5" fill="#08131f" opacity=".5"/><circle cy="-19" r="20" fill="url(#lr-glow)" class="flicker"/>
-      <path d="M-11 7-8-9H8L11 7Q0 11-11 7z" fill="${c.main}" ${ink}/><path d="M1-9h7l3 16q-5 2-9 2z" fill="${c.dark}" opacity=".45"/>
-      <path d="M-11-9h22l-3-5H-8z" fill="${c.light}" ${ink}/><path d="M-3 8V1q3-4 6 0v7z" fill="#08131f" opacity=".75"/>
-      <path class="flicker" d="M0-28c5 5 6 10 0 14-6-4-5-9 0-14z" fill="#ffd35c" stroke="#b45f06" stroke-width="1.200"/>`;
-  }
-  return `<ellipse cy="7" rx="18" ry="6" fill="#08131f" opacity=".5"/>
-    <g class="beams"><path d="M0-36 58-47v22z" fill="url(#lr-beam)"/><path d="M0-36 58-47v22z" fill="url(#lr-beam)" transform="scale(-1 1)"/></g>
-    <circle cy="-36" r="24" fill="url(#lr-glow)"/>
-    <path d="M-15 8q15 6 30 0l-2-6h-26z" fill="${c.dark}" ${ink}/>
-    <path d="M-11 4-7-28H7l4 32q-11 4-22 0z" fill="${c.main}" ${ink}/><path d="M-9.700-7-8.500-17h17l1.200 10z" fill="#fff" opacity=".85"/><path d="M1-28h6l4 32q-5 2-10 2z" fill="${c.dark}" opacity=".4"/>
-    <path d="M-9-28H9v-3H-9z" fill="${c.light}" ${ink}/><path d="M-5.500-31h11v-10h-11z" fill="#fff0b8" ${ink}/><path d="M-8-41H8L0-50z" fill="${c.main}" ${ink}/>`;
+  const castle = kind === 'castle';
+  const w = castle ? 46 : 40;
+  const h = castle ? 39 : 33;
+  const url = `art/sun-${kind}${color === 'ivory' ? '' : '-red'}.svg`;
+  const sprite = `href="${url}" x="${-w/2}" y="${11-h}" width="${w}" height="${h}" preserveAspectRatio="none"`;
+  const tint = ['red', 'ivory'].includes(color) ? '' : `url(#paint-${color})`;
+  // Project the actual silhouette onto the tile, anchoring its base at the vertex.
+  return `<g class="cast" aria-hidden="true">
+      <image ${sprite} transform="matrix(1 0 -.64 -.37 5 10)"/>
+    </g>
+    <ellipse class="contact" cx="2" cy="7" rx="${w * .58}" ry="10" fill="url(#contact) #301508"/>
+    <image class="mini" ${sprite} style="filter:${tint} drop-shadow(.6px 1px .65px #311304a6)"/>
+  `;
 }
 
-const mist = `<g class="mist">
-  <ellipse class="m1" cx="-14" cy="4" rx="38" ry="24"/><ellipse class="m2" cx="16" cy="-6" rx="36" ry="23"/><ellipse class="m3" cx="2" cy="14" rx="42" ry="20"/><ellipse class="m2" cx="-4" cy="-16" rx="28" ry="18"/>
-  <g class="eyes"><path d="M-14-3q5-6 9 0-5 4-9 0zM5-3q4-6 9 0-4 4-9 0z"/></g></g>`;
+const STAR = '<path class="star" transform="scale(.8)" d="M0-13 3.600-4.600 12.700-3.900 5.800 2.100 7.900 11 0 6.200-7.900 11-5.800 2.100-12.700-3.900-3.600-4.600z"/>';
+
+/** The fog: one plain cloud over the tile's picture, so the number below it stays readable. */
+const PUFFS = '<circle cx="-22" cy="-18" r="15"/><circle cx="-4" cy="-28" r="20"/><circle cx="19" cy="-20" r="16"/><path d="M-22-18H19V-4H-22z"/>';
+const mist = `<g class="mist" transform="translate(0 -21) scale(.66)"><g fill="#33404d" stroke="#33404d" stroke-width="5" stroke-linejoin="round">${PUFFS}</g><g fill="#eef2f5">${PUFFS}</g><path d="M-19-14H16M-10-24H9" stroke="#a9b6c2" stroke-width="4" stroke-linecap="round"/></g>`;
 
 export class BoardView {
   constructor(host, onPick) {
     this.host = host;
     this.onPick = onPick;
     this.key = null;
+    this.kind = null; // what the current targets are for
+    this.selected = null; // the target that shows a piece, waiting to be confirmed
+    this.onSelect = null;
     this.svg = document.createElementNS(NS, 'svg');
     this.svg.setAttribute('class', 'board');
     this.svg.setAttribute('role', 'group');
@@ -249,37 +272,42 @@ export class BoardView {
 
   update(view) {
     this.topo = topologyOf(view.board);
+    const fogAt = this.spot('fog', view.fog);
+    const fogMove = `translate(${fogAt.x}px, ${fogAt.y}px)`;
     const shapeKey = JSON.stringify([view.board.hexes, view.board.links]);
     const key = shapeKey + JSON.stringify(view.board.tiles) + JSON.stringify(view.board.ports);
     if (key !== this.key) {
       const sameMap = this.shapeKey === shapeKey;
       if (!sameMap) {
-        this.svg.innerHTML = `${defs}<g data-layer="ferries"></g><g data-layer="land"></g><g data-layer="harbours"></g><g data-layer="causeways"></g><g data-layer="fog"><g class="fog">${mist}</g></g><g data-layer="buildings"></g><g data-layer="targets"></g>`;
+        this.svg.innerHTML = `${defs}<g data-layer="coast"></g><g data-layer="ferries"></g><g data-layer="piers"></g><g data-layer="land"></g><g data-layer="harbours"></g><g data-layer="roads"></g><g data-layer="fog"><g class="fog" style="transform:${fogMove}">${mist}</g></g><g data-layer="buildings"></g><g data-layer="targets"></g>`;
+        this.targetKey = null; // the old targets went with the old map
+        this.selected = null;
+        this.layer('coast').innerHTML = coastLayer(this.topo);
         this.layer('ferries').innerHTML = ferryLayer(this.topo);
-        this.box = bounds(this.topo);
+        this.box = bounds(this.topo, ...SNUG);
         this.shapeKey = shapeKey;
         this.pieces = new Map();
         this.fit();
       }
       this.layer('land').innerHTML = landLayers(this.topo, view.board);
-      this.layer('harbours').innerHTML = harbourLayer(this.topo, view.board);
+      this.layer('piers').innerHTML = harbourLayer(this.topo, view.board, 'piers');
+      this.layer('harbours').innerHTML = harbourLayer(this.topo, view.board, 'signs');
       this.key = key;
     }
     this.syncPieces(view);
-    const t = this.topo.tiles[view.fog];
-    this.svg.querySelector('.fog').style.transform = `translate(${X(t.cx)}px, ${Y(t.cy)}px)`;
+    this.svg.querySelector('.fog').style.transform = fogMove;
   }
 
   syncPieces(view) {
     const wanted = new Map();
-    for (const [e, p] of Object.entries(view.causeways)) {
-      wanted.set(`c${e}:${p}`, { layer: 'causeways', y: 0, html: causewayArt(this.topo, e, view.players[p].color) });
+    for (const [e, p] of Object.entries(view.roads)) {
+      wanted.set(`c${e}:${p}`, { layer: 'roads', y: 0, html: roadArt(this.topo, e, view.players[p].color) });
     }
     for (const [v, b] of Object.entries(view.buildings)) {
       const { x, y } = this.topo.verts[v];
       wanted.set(`b${v}:${b.p}:${b.kind}`, {
-        layer: 'buildings', y,
-        html: `<title>${b.kind === 'beacon' ? 'Beacon' : 'Lighthouse'}</title><g class="piece">${pieceArt(b.kind, view.players[b.p].color)}</g>`,
+        layer: 'buildings', y, at: v,
+        html: `<title>${b.kind === 'town' ? 'Town' : 'Castle'}</title><g class="piece">${pieceArt(b.kind, view.players[b.p].color)}</g>`,
         move: `translate(${X(x)} ${Y(y)})`,
       });
     }
@@ -289,10 +317,11 @@ export class BoardView {
     for (const [k, w] of wanted) {
       if (this.pieces.has(k)) continue;
       const g = document.createElementNS(NS, 'g');
-      g.setAttribute('class', w.layer === 'causeways' ? 'causeway drop' : 'building drop');
+      g.setAttribute('class', w.layer === 'roads' ? 'road drop' : 'building drop');
       if (w.move) g.setAttribute('transform', w.move);
       g.innerHTML = w.html;
       g.dataset.y = w.y;
+      if (w.at !== undefined) g.dataset.at = w.at;
       // Keep nearer buildings in front of farther ones.
       const layer = this.layer(w.layer);
       layer.insertBefore(g, [...layer.children].find((c) => +c.dataset.y > w.y) || null);
@@ -300,35 +329,80 @@ export class BoardView {
     }
   }
 
-  /** Show places to click. `kind` is causeway, beacon, lighthouse or fog. */
-  setTargets(kind, list, color) {
-    const key = JSON.stringify([kind, list, color, this.shapeKey?.length]);
+  /** Show places to click. `kind` is road, town, castle or fog. A new list forgets the old choice. */
+  setTargets(kind, list, color, stars = []) {
+    const key = JSON.stringify([kind, list, color, stars]);
     if (key === this.targetKey) return;
-    this.targetKey = key;
-    this.armed = null;
     const layer = this.layer('targets');
     if (!layer) return;
-    layer.style.setProperty('--c', color ? PLAYER_COLORS[color].light : '#ffe08a');
-    const attrs = (id, label) => `class="target ${kind}" data-id="${id}" tabindex="0" role="button" aria-label="${label}"`;
+    this.targetKey = key;
+    this.select(null);
+    this.kind = kind;
     layer.innerHTML = list.map((id, i) => {
-      if (kind === 'causeway') {
-        const e = this.topo.edges[id];
-        const [a, b] = [this.topo.verts[e.a], this.topo.verts[e.b]];
-        const p = (f) => `${(X(a.x) + (X(b.x) - X(a.x)) * f).toFixed(1)} ${(Y(a.y) + (Y(b.y) - Y(a.y)) * f).toFixed(1)}`;
-        return `<g ${attrs(id, `Build a causeway, spot ${i + 1}`)}><path class="hit" d="M${p(0.12)}L${p(0.88)}"/><path class="halo" d="M${p(0.22)}L${p(0.78)}"/><path class="mark" d="M${p(0.22)}L${p(0.78)}"/></g>`;
-      }
-      if (kind === 'fog') {
-        const t = this.topo.tiles[id];
-        return `<g ${attrs(id, `Move the fog, tile ${i + 1}`)} transform="translate(${X(t.cx)} ${Y(t.cy)})"><polygon class="hit" points="${hexPoints(0.93)}"/><polygon class="mark" points="${hexPoints(0.86)}"/></g>`;
-      }
-      const v = this.topo.verts[id];
-      return `<g ${attrs(id, `Build a ${kind}, spot ${i + 1}`)} transform="translate(${X(v.x)} ${Y(v.y)})"><circle class="hit" r="24"/><circle class="halo" r="15"/><circle class="mark" r="10"/></g>`;
+      const strong = stars.includes(id);
+      const { x, y } = this.spot(kind, id);
+      const name = kind === 'fog' ? `Move the fog, tile ${i + 1}` : `Build a ${kind}, spot ${i + 1}${strong ? ', a strong spot' : ''}`;
+      return `<g class="target ${kind}" data-id="${id}" tabindex="0" role="button" aria-pressed="false" aria-label="${name}" transform="translate(${x} ${y})">${this.targetArt(kind, id, color, strong)}</g>`;
     }).join('');
+  }
+
+  targetArt(kind, id, color, strong) {
+    const ring = (r, cy = 0) => `<g class="rings"><circle class="ring-edge" cy="${cy}" r="${r}"/><circle class="ring" cy="${cy}" r="${r}"/></g>`;
+    if (kind === 'road') {
+      const e = this.topo.edges[id];
+      const { x, y } = this.spot(kind, id);
+      const [a, b] = [this.topo.verts[e.a], this.topo.verts[e.b]];
+      const p = (f) => `${(X(a.x) + (X(b.x) - X(a.x)) * f - x).toFixed(1)} ${(Y(a.y) + (Y(b.y) - Y(a.y)) * f - y).toFixed(1)}`;
+      const line = (cls, from) => `<path class="${cls}" d="M${p(from)}L${p(1 - from)}"/>`;
+      return `${line('hit', 0.14)}<circle class="hit" r="23"/>${line('lane-edge', 0.2)}${line('lane', 0.2)}${ring(11.5)}${line('shade', 0.17)}
+        <g class="ghost road"><g transform="translate(${-x} ${-y})">${roadArt(this.topo, id, color)}</g></g>`;
+    }
+    if (kind === 'fog') {
+      return `<polygon class="hit" points="${hexPoints(0.93)}"/><polygon class="ring-edge" points="${hexPoints(0.84)}"/><polygon class="ring" points="${hexPoints(0.84)}"/><g class="ghost">${mist}</g>`;
+    }
+    const own = kind === 'castle'; // the ring goes round the town that is already there
+    return `<circle class="hit" r="${own ? 34 : 26}"/>${ring(own ? 30 : 12.5, own ? -4 : 0)}${strong ? STAR : ''}<ellipse class="shade" cx="3" cy="8" rx="${own ? 24 : 21}" ry="7"/>
+      <g class="ghost">${pieceArt(kind, color)}</g>`;
+  }
+
+  /** Choose a spot, or null for none. The board shows the piece there until it is confirmed. */
+  select(id) {
+    const layer = this.layer('targets');
+    const next = id === null || id === undefined ? null : layer?.querySelector(`.target[data-id="${Number(id)}"]`);
+    const old = layer?.querySelector('.target.chosen');
+    if (old && old !== next) { old.classList.remove('chosen'); old.setAttribute('aria-pressed', 'false'); }
+    if (next) { next.classList.add('chosen'); next.setAttribute('aria-pressed', 'true'); }
+    layer?.classList.toggle('choosing', !!next);
+    this.selected = next ? +next.dataset.id : null;
+    // A castle takes the place of a town, so the town fades while the castle hovers over it.
+    const under = this.kind === 'castle' ? this.selected : null;
+    this.layer('buildings')?.querySelectorAll('.building').forEach((el) => el.classList.toggle('under', under !== null && +el.dataset.at === under));
+  }
+
+  /** Middle of a spot, in board units. */
+  spot(kind, id) {
+    if (kind === 'fog') { const t = this.topo.tiles[id]; return { x: X(t.cx), y: Y(t.cy) }; }
+    if (kind !== 'road') { const v = this.topo.verts[id]; return { x: X(v.x), y: Y(v.y) }; }
+    const e = this.topo.edges[id];
+    const [a, b] = [this.topo.verts[e.a], this.topo.verts[e.b]];
+    return { x: +((X(a.x) + X(b.x)) / 2).toFixed(2), y: +((Y(a.y) + Y(b.y)) / 2).toFixed(2) };
+  }
+
+  /** The tiles beside a spot: up to three for a corner, two for a road. */
+  spotTiles(kind, id) {
+    if (kind === 'fog') return [id];
+    return [...(kind === 'road' ? this.topo.edges[id] : this.topo.verts[id]).tiles];
   }
 
   tilePoint(id) {
     const t = this.topo.tiles[id];
     return this.toScreen(X(t.cx), Y(t.cy));
+  }
+
+  /** The middle of something built: a road's edge or a building's corner. */
+  spotPoint(kind, id) {
+    const { x, y } = this.spot(kind, id);
+    return this.toScreen(x, y);
   }
 
   toScreen(x, y) {
@@ -370,9 +444,14 @@ export class BoardView {
     if (!this.box) return;
     const { width, height } = this.host.getBoundingClientRect();
     if (!width || !height) return;
-    const scale = Math.min(width / this.box.w, height / this.box.h) * this.zoom;
+    // A shallow tabletop perspective on wide screens. Keep the pieces and tokens upright.
+    const aspect = Math.max(1, Math.min(1.32, width * this.box.h / (height * this.box.w)));
+    const scale = Math.min(width / this.box.w, height * aspect / this.box.h) * this.zoom;
+    this.svg.setAttribute('preserveAspectRatio', 'none');
+    this.svg.style.setProperty('--upright', aspect);
+    this.scaleY = scale / aspect;
     const w = width / scale;
-    const h = height / scale;
+    const h = height / this.scaleY;
     const limit = (c, lo, size) => Math.min(lo + size, Math.max(lo, c));
     this.center.x = limit(this.center.x, this.box.x, this.box.w);
     this.center.y = limit(this.center.y, this.box.y, this.box.h);
@@ -385,7 +464,7 @@ export class BoardView {
     const next = Math.min(4, Math.max(1, this.zoom * factor));
     const real = next / this.zoom;
     const dx = (cx - r.left - r.width / 2) / this.scale;
-    const dy = (cy - r.top - r.height / 2) / this.scale;
+    const dy = (cy - r.top - r.height / 2) / this.scaleY;
     this.center.x += dx - dx / real;
     this.center.y += dy - dy / real;
     this.zoom = next;
@@ -403,8 +482,6 @@ export class BoardView {
       this.zoomAt(Math.exp(-e.deltaY * 0.0014), e.clientX, e.clientY);
     }, { passive: false });
     svg.addEventListener('pointerdown', (e) => {
-      // Remembered here because Safari does not report it on the click itself.
-      this.pointer = e.pointerType;
       if (!fingers.size) moved = 0;
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       spread = 0;
@@ -418,7 +495,7 @@ export class BoardView {
       Object.assign(f, { x: e.clientX, y: e.clientY });
       if (fingers.size === 1 && moved > 8) {
         this.center.x -= dx / this.scale;
-        this.center.y -= dy / this.scale;
+        this.center.y -= dy / this.scaleY;
         this.applyView();
       } else if (fingers.size === 2) {
         const [a, b] = [...fingers.values()];
@@ -431,31 +508,25 @@ export class BoardView {
     window.addEventListener('pointerup', lift);
     window.addEventListener('pointercancel', lift);
 
-    const choose = (el, touch) => {
-      if (!el) { this.disarm(); return; }
-      // On touch screens the first tap selects and the second confirms, so a fat finger costs nothing.
-      if (touch && this.armed !== el) {
-        this.disarm();
-        this.armed = el;
-        el.classList.add('armed');
-        this.onArm?.();
+    // The first click, tap or key press chooses a spot and shows the piece there. The second one
+    // confirms it, so a slip costs nothing. Anywhere else on the board takes the choice back.
+    const choose = (el) => {
+      if (!el) {
+        if (this.selected === null) return;
+        this.select(null);
+        this.onSelect?.(this.kind, null);
         return;
       }
-      this.onPick(el.classList[1], +el.dataset.id);
+      const id = +el.dataset.id;
+      if (id === this.selected) { this.onPick(this.kind, id); return; }
+      this.select(id);
+      this.onSelect?.(this.kind, id);
     };
-    svg.addEventListener('click', (e) => {
-      if (moved > 8) return;
-      choose(e.target.closest?.('.target'), this.pointer === 'touch');
-    });
+    svg.addEventListener('click', (e) => { if (moved <= 8) choose(e.target.closest?.('.target')); });
     svg.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       const el = e.target.closest?.('.target');
-      if (el) { e.preventDefault(); choose(el, false); }
+      if (el) { e.preventDefault(); choose(el); }
     });
-  }
-
-  disarm() {
-    this.armed?.classList.remove('armed');
-    this.armed = null;
   }
 }

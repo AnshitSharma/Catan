@@ -1,0 +1,117 @@
+/* The table during a game: players along the top, build costs on the left, the board in the middle, your hand below. */
+.table { display: grid; height: 100%; overflow: hidden; gap: 8px 12px; padding: 10px 12px; grid-template: "players players" auto "costs centre" auto "coach centre" minmax(0, 1fr) "tools centre" auto "dock dock" auto / 300px minmax(0, 1fr); }
+.side-open .table { grid-template: "players players players" auto "costs centre side" auto "coach centre side" minmax(0, 1fr) "tools centre side" auto "dock dock dock" auto / 300px minmax(0, 1fr) 270px; }
+
+/* players */
+.players { grid-area: players; display: flex; gap: 10px; min-width: 0; }
+.player { position: relative; flex: 1 1 0; min-width: 0; max-width: 420px; text-align: left; padding: 0 0 8px; border-radius: 12px; background: var(--panel); border: 3px solid transparent; transition: border-color .2s; }
+.player:hover { background: #33271e; }
+.player.turn { border-color: #ffe08a; }
+.who-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 8px; border-radius: 9px 9px 0 0; background: var(--pd); color: #fff; }
+.who-row .crest { width: 32px; height: 32px; border-color: #fff; }
+.name { min-width: 0; line-height: 1.12; text-shadow: 0 1px 3px rgba(0, 0, 0, .75); } .name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; } .player em { font-style: normal; font-size: .76rem; color: #fff; white-space: nowrap; }
+.light { margin-left: auto; font: 800 1.7rem/1 var(--sans); color: #fff; } .light small { font: 600 .85rem var(--sans); color: #fff; opacity: .85; }
+.stats { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px 0; font-size: 1.1rem; font-variant-numeric: tabular-nums; font-weight: 700; } .stats span { display: flex; align-items: center; gap: 5px; } .stats .icon { width: 24px; height: 24px; color: var(--pl); }
+.stats .best { color: #2a1a02; padding: 0 7px; margin: 0 -7px; border-radius: 7px; background: var(--gold); } .stats .best .icon { color: #2a1a02; }
+.bubble { position: absolute; z-index: 3; right: 8px; bottom: -10px; padding: 3px 10px; border-radius: 9px; font-weight: 700; font-size: .85rem; background: #7a6350; box-shadow: 0 3px 8px rgba(0, 0, 0, .4); animation: pop .35s var(--spring); } .bubble.yes { background: #1d7a50; } .bubble.counter { background: #a86d12; }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } }
+.piece-icon { overflow: visible; flex: none; }
+
+/* build costs: a paper card that is also the build menu */
+.costs { grid-area: costs; align-self: start; padding: 12px 10px 10px; border-radius: 14px; color: #2b2212; background: #f6e8c8; box-shadow: 0 4px 12px rgba(30, 12, 0, .35); }
+.costs h2 { text-align: center; font-size: 1.15rem; margin: 0 0 4px; }
+.build { width: 100%; display: grid; grid-template: "art what left" auto "art cost why" minmax(32px, auto) / 50px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 9px 6px; text-align: left; border-radius: 10px; transition: background .15s; }
+.build + .build { border-top: 1px solid rgba(90, 60, 20, .2); border-radius: 0 0 10px 10px; }
+.build .art { grid-area: art; width: 48px; height: 46px; justify-self: center; } .build .what { grid-area: what; display: flex; align-items: baseline; gap: 7px; white-space: nowrap; } .build .what b { font: 700 1.1rem var(--sans); } .build small { color: #5d472a; font-size: .84rem; }
+.left-n { grid-area: left; font-size: .84rem; color: #5d472a; white-space: nowrap; text-align: right; } .out .left-n { color: #b3261e; font-weight: 700; }
+.build .cost { grid-area: cost; } .cost { display: flex; align-items: center; gap: 3px; } .need { display: flex; } .cost i { display: grid; } .cost .icon { width: 28px; height: 28px; } .need i + i { margin-left: -3px; }
+.build .cost i:not(.have) { opacity: .42; filter: grayscale(1); }
+.why { grid-area: why; justify-self: end; padding: 5px 14px 6px; border-radius: 9px; background: #2f8a4e; color: #fff; font-weight: 700; font-size: .95rem; white-space: nowrap; }
+.build.off .why { background: none; padding: 0; color: #93400f; font-size: .84rem; } .build.off .art { opacity: .55; }
+.build:hover:not(.off):not(:disabled) { background: #fffaf0; } .build.on { background: #ffe3a0; } .build.on .why { background: #a33a1c; } .why:empty { display: none; }
+
+.coach { grid-area: coach; align-self: start; min-height: 0; }
+.tip { color: #2b2212; background: #fffaf0; border: 0; padding: 13px 15px 12px; display: block; box-shadow: 0 4px 12px rgba(30, 12, 0, .35); } .tip-mark { display: none; } .tip p { font-size: .95rem; line-height: 1.4; margin-top: 4px; } .tip .buttons { margin-top: 9px; gap: 8px; } .tip .link { padding: 4px; font-size: .9rem; color: #7a4a08; }
+.tools { grid-area: tools; justify-self: start; display: flex; background: var(--panel); border-radius: 12px; border: 1px solid rgba(255, 255, 255, .12); }
+.unread { color: var(--gold); position: relative; } .unread::after { content: ""; position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+
+/* board */
+.centre { grid-area: centre; position: relative; min-width: 0; min-height: 0; }
+.board-host { position: absolute; inset: 22px 0 46px; }
+.prompt { position: absolute; z-index: 3; top: 2px; left: 0; right: 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 12px; text-align: center; pointer-events: none; text-shadow: 0 1px 2px #1d0f05, 0 2px 10px #1d0f05, 0 0 3px #1d0f05; }
+.prompt b { font: 700 1.5rem/1.2 var(--sans); } .prompt span { font-size: 1.02rem; color: #fff1d8; }
+.placing { position: absolute; z-index: 5; left: 50%; bottom: 6px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: 100%; width: max-content; padding: 8px 10px; border-radius: 16px; background: var(--panel); box-shadow: 0 5px 14px rgba(20, 8, 0, .45); animation: rise .28s var(--spring); } .placing:empty { display: none; } @keyframes lift-in { from { opacity: 0; } }
+.placing { animation-name: lift-in; }
+.facts-line { min-width: 0; line-height: 1.25; } .facts-line b { display: flex; align-items: center; gap: 4px; font-size: 1.02rem; } .facts-line small { display: block; color: #ecdcc2; }
+.yield { font-style: normal; display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px 1px 8px; border-radius: 8px; background: #fffaf0; color: #2b2212; font: 800 1.1rem var(--sans); } .yield + .yield { margin-left: 3px; } .yield.hot { color: #c2271b; } .yield .icon { width: 27px; height: 27px; }
+.pays { display: flex; align-items: center; gap: 3px; padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, .2); } .pays small { margin-right: 5px; } .pays .icon { width: 28px; height: 28px; }
+.round { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 13px; color: #fff; transition: transform .14s, filter .15s; } .round .icon { width: 30px; height: 30px; } .round.no { width: 40px; height: 40px; background: #6b4a2f; box-shadow: 0 3px #38230f; } .round.no .icon { width: 22px; height: 22px; } .round.yes { background: linear-gradient(#49c06e, #22843f); box-shadow: inset 0 1px rgba(255, 255, 255, .5), 0 3px #14552a; }
+.round:hover:not(:disabled) { filter: brightness(1.12); } .round:active:not(:disabled) { transform: translateY(3px); }
+.ticker { position: absolute; z-index: 2; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 10px; background: rgba(38, 20, 9, .74); font-size: .9rem; white-space: nowrap; pointer-events: none; } .ticker i { width: 10px; height: 10px; border-radius: 50%; } .ticker:empty, .picking .ticker { display: none; }
+
+/* dice lying on the table */
+.dice-tray { position: absolute; z-index: 4; right: 4px; bottom: 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.tally-up { flex-direction: row-reverse; align-items: flex-end !important; }
+.offer { position: absolute; z-index: 6; top: 44px; right: 0; width: min(330px, 100%); }
+
+/* your hand */
+.dock { grid-area: dock; display: flex; align-items: stretch; gap: 12px; min-width: 0; }
+.watch-note { align-self: center; padding: 12px 16px; border-radius: 12px; background: var(--panel); }
+.hand { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: flex-end; } .dock .hand { --r: initial; padding: 0 12px 8px 10px; border-radius: 14px; background: var(--panel); border-bottom: 4px solid var(--p); }
+.actions { flex: none; display: flex; gap: 12px; } .actions .btn { flex-direction: column; gap: 4px; min-width: 112px; border-radius: 14px; } .actions .btn .icon { width: 34px; height: 34px; } .actions .main { min-width: 132px; } .main.glow { animation: glow 1.8s ease-in-out infinite; } @keyframes glow { 50% { box-shadow: inset 0 1px rgba(255, 255, 255, .65), 0 3px #9a6110, 0 0 18px 2px rgba(255, 200, 97, .6); } }
+.side { grid-area: side; display: none; flex-direction: column; min-height: 0; padding: 12px; } .side-open .side { display: flex; }
+.riser { position: absolute; left: 0; top: 0; font: 700 1.5rem var(--serif); color: #b9ffb0; white-space: nowrap; text-shadow: 0 2px 6px #10240c, 0 0 3px #10240c; }
+
+@media (max-width: 1240px) and (min-width: 1001px) {
+  .side-open .table { grid-template: "players players" auto "costs centre" auto "coach centre" minmax(0, 1fr) "tools centre" auto "dock dock" auto / 300px minmax(0, 1fr); }
+  .side-open .side { position: fixed; z-index: 10; right: 10px; top: 10px; bottom: 134px; width: min(330px, calc(100vw - 20px)); animation: arrive .3s ease-out; }
+}
+@media (min-width: 1001px) and (max-height: 800px) {
+  :root { --card-h: 84px; --card-w: 64px; } .table { padding: 6px 10px; gap: 6px 10px; } .build { padding: 5px 6px; } .costs { padding: 8px 10px 6px; } .costs h2 { font-size: 1.02rem; margin: 0; } .card small { font-size: .82rem; padding: 4px 0 1px; } .reach { width: 74px; font-size: .78rem; padding: 5px 2px; } .reach .icon { width: 40px; height: 40px; }
+  .who-row { padding: 3px 10px 3px 6px; } .who-row .crest { width: 28px; height: 28px; } .stats { padding-top: 5px; } .player { padding-bottom: 5px; } .tip { padding: 9px 12px; } .tip p { font-size: .87rem; line-height: 1.32; } .tip .btn { min-height: 32px; }
+}
+@media (min-width: 1001px) and (max-height: 710px) { .build { padding: 2px 6px; } .tip p { font-size: .84rem; line-height: 1.27; } .tip { padding: 7px 12px; } .tip .buttons { margin-top: 5px; } }
+/* phones and tablets: everything stacks, and the cost card becomes a row of buttons */
+@media (max-width: 1000px) {
+  .table, .side-open .table { grid-template: "players" auto "centre" minmax(0, 1fr) "coach" auto "costs" auto "dock" auto / minmax(0, 1fr); gap: 6px; padding: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  .players { gap: 6px; } .player { max-width: none; padding-bottom: 4px; border-width: 2px; border-radius: 10px; } .who-row { padding: 3px 7px; gap: 4px; } .who-row .crest, .player em, .light small { display: none; } .name b { font-size: .92rem; } .light { font-size: 1.2rem; }
+  .stats { padding: 4px 7px 0; font-size: .92rem; } .stats .icon { width: 18px; height: 18px; } .stats span { gap: 2px; }
+  .centre:has(.placing:not(:empty)) .dice-tray, .centre:has(.placing:not(:empty)) ~ .tools { visibility: hidden; }
+  .tools { grid-area: centre; z-index: 3; align-self: end; justify-self: end; } .icon-btn { width: 38px; height: 38px; }
+  .ticker { display: none; } .dice-tray { right: auto; left: 2px; bottom: 2px; flex-direction: row; align-items: center; gap: 8px; } .tally-up { order: 2; flex-direction: row; align-items: center !important; }
+  .board-host { top: 34px; bottom: 44px; } .prompt b { font-size: 1.15rem; } .prompt span { font-size: .85rem; }
+  .costs { align-self: stretch; padding: 5px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .costs h2 { display: none; } .build + .build { border: 0; border-radius: 10px; }
+  .build { grid-template: "art" auto "what" auto "cost" auto "left" auto "why" minmax(24px, auto) / minmax(0, 1fr); justify-items: center; text-align: center; padding: 4px 1px; gap: 1px; } .build .art { width: 38px; height: 32px; } .build .what small { display: none; } .build .what b { font-size: .92rem; } .cost { gap: 1px; } .cost .icon { width: 19px; height: 19px; } .left-n { font-size: .74rem; text-align: center; } .why, .build.off .why { justify-self: stretch; margin: 0 3px; font-size: .8rem; padding: 2px 2px 3px; overflow: hidden; text-overflow: ellipsis; }
+  /* one bigger picture with a number, in place of a row of small ones */
+  .build .need i + i { display: none; } .build .need:not([data-n="1"])::before { content: attr(data-has); margin-right: 1px; font-weight: 800; font-size: .95rem; } .build .need.short i { opacity: .42; filter: grayscale(1); } .cost:has(.need:nth-child(2):last-child) .icon { width: 24px; height: 24px; }
+  .actions { margin: 0; gap: 6px; } .actions .btn { min-width: 62px; padding: 0 8px; font-size: .95rem; } .actions .main { min-width: 84px; } .actions .btn .icon { width: 24px; height: 24px; } .dock { gap: 6px; } .dock .hand { padding: 0 6px 5px 4px; }
+  .placing { bottom: 2px; gap: 9px; z-index: 6; } .facts-line b { font-size: .95rem; } .facts-line small { font-size: .78rem; } .pays small { display: none; }
+  .tip { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; align-items: center; padding: 8px 11px; } .tip > div { display: contents; } .tip h3 { grid-area: 1 / 1; } .tip p { grid-area: 2 / 1; font-size: .84rem; line-height: 1.3; } .tip .buttons { grid-area: 1 / 2 / 3 / 3; flex-direction: column; margin: 0; }
+  .side-open .side { position: fixed; z-index: 10; right: 10px; top: 10px; bottom: 10px; width: min(330px, calc(100vw - 20px)); animation: arrive .3s ease-out; }
+}
+@media (max-width: 620px) {
+  .table:not(.roomy) .players { display: grid; grid-template-columns: repeat(3, 1fr); } #toast { top: 128px; width: max-content; }
+  .stats span:nth-child(n+3):not(.best) { display: none; } .stats { justify-content: flex-start; gap: 9px; } .dock { flex-wrap: wrap; } .dock .hand { flex: 1 1 100%; } .actions { flex: 1; } .actions .btn { flex: 1; flex-direction: row; min-height: 46px; } .actions .main { flex: 1.6; } .stats .best { position: absolute; z-index: 2; right: 5px; bottom: -11px; margin: 0; padding: 2px 5px; font-size: 0; box-shadow: 0 2px 5px rgba(0, 0, 0, .4); } .stats .best ~ .best { right: 38px; }
+  /* the menu holds the other tools, so the board keeps the room */
+  .tools .icon-btn:nth-child(2) { display: none; }
+  .tally-up { order: 0; } .dice-tray { flex-direction: column; align-items: flex-start; gap: 2px; } .dice { --d: 28px; padding: 5px; }
+  :root { --card-w: 48px; --card-h: 70px; } .card small { font-size: .74rem; } .reach { width: 60px; } .reach span { font-size: .72rem; line-height: 1.05; white-space: normal; }
+  .tip { padding: 7px 10px; } .tip h3 { font-size: .98rem; } .tip p { font-size: .8rem; line-height: 1.25; margin-top: 1px; } .tip .btn { min-height: 34px; padding: 0 14px; } .tip .link { font-size: .78rem; padding: 2px; }
+  .table:not(.roomy) .player { padding-bottom: 3px; } .table:not(.roomy) .stats { padding-top: 2px; font-size: .78rem; } .table:not(.roomy):has(.tip) .stats { display: none; }
+  .table:not(.roomy) .board-host { top: 28px; bottom: 6px; } .table:not(.roomy) .prompt span { display: none; } .table:not(.roomy).picking .board-host { bottom: 60px; }
+  .offer { top: auto; bottom: 0; } .offer-card { animation-name: rise; } .settling .dock { display: none; } .placing { width: calc(100% - 4px); justify-content: space-between; } .facts-line { flex: 1; }
+  .side-open .side { left: 0; right: 0; bottom: 0; top: 22dvh; width: 100%; border-radius: 20px 20px 0 0; animation: lift .3s ease-out; }
+}
+@media (max-height: 780px) and (max-width: 620px) {
+  :root { --card-w: 46px; --card-h: 64px; } .actions .btn { min-height: 42px; } .build .art { width: 32px; height: 26px; } .build { padding: 2px 1px 3px; } .reach .icon { width: 26px; height: 26px; }
+}
+@media (max-height: 560px) and (min-width: 621px) { :root { --card-w: 50px; --card-h: 66px; } .fan-empty { bottom: 6px; } }
+.still .table *, .still .table *::before, .still .table *::after { animation: none !important; transition: none !important; }
+.table-tools { flex-wrap: wrap; margin-top: 8px; }
+/* phones: many reach cards become small picture buttons, so your resource cards keep their room */
+@media (max-width: 620px) {
+  .reach-cards:has(.reach:nth-child(3)) { display: grid; grid-template-rows: repeat(2, 1fr); grid-auto-flow: column; gap: 5px; height: var(--card-h); }
+  .reach-cards:has(.reach:nth-child(3)) .reach { width: 34px; height: auto; min-height: 0; padding: 0; justify-content: center; border-radius: 8px; } .reach-cards:has(.reach:nth-child(3)) .reach .icon { width: 25px; height: 25px; } .reach-cards:has(.reach:nth-child(3)) .reach span { display: none; }
+}
+/* small screens: rings a finger can find */
+@media (max-width: 1000px) { .target:is(.town, .road):not(.chosen) .rings { transform: scale(1.3); } }

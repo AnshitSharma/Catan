@@ -13,7 +13,7 @@ for (const map of MAPS) {
         const topo = topologyOf(b);
         assert.equal(new Set(b.hexes.map((h) => `${h.q},${h.r}`)).size, b.hexes.length, 'no overlapping tiles');
 
-        // Everywhere can be reached by causeway or ferry.
+        // Everywhere can be reached by road or ferry.
         const seen = new Set([0]);
         const stack = [0];
         while (stack.length) for (const n of topo.verts[stack.pop()].adj) if (!seen.has(n)) { seen.add(n); stack.push(n); }
@@ -41,6 +41,16 @@ test('the same seed gives the same board and different seeds differ', () => {
     assert.equal(make('a'), make('a'));
     assert.notEqual(make('a'), make('b'));
   }
+});
+
+test('number tokens match the standard sets', () => {
+  const tally = (map, players) => {
+    const n = {};
+    for (const t of generateBoard({ map }, 1, players).tiles) if (t.num) n[t.num] = (n[t.num] ?? 0) + 1;
+    return n;
+  };
+  assert.deepEqual(tally('hearth', 4), { 2: 1, 3: 2, 4: 2, 5: 2, 6: 2, 8: 2, 9: 2, 10: 2, 11: 2, 12: 1 });
+  assert.deepEqual(tally('atoll', 6), { 2: 2, 3: 3, 4: 3, 5: 3, 6: 3, 8: 3, 9: 3, 10: 3, 11: 3, 12: 2 });
 });
 
 test('balanced boards keep 6s and 8s apart', () => {

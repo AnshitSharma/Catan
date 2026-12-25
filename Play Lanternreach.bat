@@ -11,6 +11,20 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-start "" /b cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:4780"
+if not exist "node_modules\ws" (
+  echo.
+  echo   Getting things ready. This only happens once and needs the internet.
+  echo.
+  call npm install --omit=dev --no-audit --no-fund
+  if errorlevel 1 (
+    echo.
+    echo   That did not finish. Check your internet connection and try again.
+    echo.
+    pause
+    exit /b 1
+  )
+)
+if not defined PORT set PORT=4780
+start "" /b cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:%PORT%"
 node server.js
 pause

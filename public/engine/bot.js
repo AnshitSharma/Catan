@@ -4,7 +4,7 @@ import { topologyOf } from './geometry.js';
 import { PIPS, RESOURCES } from './maps.js';
 import { COSTS, total } from './game.js';
 
-const VALUE = { driftwood: 1, coral: 1.05, kelp: 0.9, glowcap: 1.15, basalt: 1.1 };
+const VALUE = { wood: 1, clay: 1.05, herbs: 0.9, grain: 1.15, stone: 1.1 };
 const HIDDEN_PIPS = 2.6;
 
 const jitter = (n) => Math.random() * n;
@@ -25,7 +25,7 @@ function income(view, topo, p) {
     if (b.p !== p) continue;
     for (const t of topo.verts[v].tiles) {
       const tile = view.board.tiles[t];
-      if (tile.num) out[tile.res] += PIPS[tile.num] * (b.kind === 'lighthouse' ? 2 : 1);
+      if (tile.num) out[tile.res] += PIPS[tile.num] * (b.kind === 'castle' ? 2 : 1);
     }
   }
   return out;
@@ -53,14 +53,14 @@ function spotScore(view, topo, v, have) {
 const openSpot = (view, topo, v) =>
   !view.buildings[v] && topo.verts[v].adj.every((n) => !view.buildings[n]);
 
-/** How good the building spots are beyond a causeway, fading with distance. */
+/** How good the building spots are beyond a road, fading with distance. */
 function edgePromise(view, topo, e, have) {
   const me = view.me;
   let score = 0;
   const seen = new Set();
   let ring = [topo.edges[e].a, topo.edges[e].b].filter((v) => {
     const owner = view.buildings[v]?.p;
-    return owner === undefined && !topo.verts[v].edges.some((x) => view.causeways[x] === me);
+    return owner === undefined && !topo.verts[v].edges.some((x) => view.roads[x] === me);
   });
   for (let depth = 0; depth < 3 && ring.length; depth++) {
     const nextRing = [];
@@ -70,7 +70,7 @@ function edgePromise(view, topo, e, have) {
       if (openSpot(view, topo, v)) score = Math.max(score, spotScore(view, topo, v, have) / (1 + depth * 0.7));
       if (view.buildings[v]) continue;
       for (const x of topo.verts[v].edges) {
-        if (view.causeways[x] !== undefined) continue;
+        if (view.roads[x] !== undefined) continue;
         nextRing.push(topo.edges[x].a === v ? topo.edges[x].b : topo.edges[x].a);
       }
     }
@@ -87,13 +87,13 @@ function goals(view, topo) {
   const { legal } = view;
   const me = view.players[view.me];
   const list = [];
-  if (legal.lighthouse.length) list.push('lighthouse');
-  if (legal.beacon.length) list.push('beacon');
-  const wantsRoad = legal.causeway.length && !legal.beacon.length && me.left.beacon > 0;
-  if (wantsRoad) list.push('causeway');
+  if (legal.castle.length) list.push('castle');
+  if (legal.town.length) list.push('town');
+  const wantsRoad = legal.road.length && !legal.town.length && me.left.town > 0;
+  if (wantsRoad) list.push('road');
   if (view.deckLeft) list.push('card');
   const distance = (g) => total(missing(me.hand, COSTS[g]))
-    + { lighthouse: 0, beacon: -0.5, causeway: 0.6, card: 1.2 }[g];
+    + { castle: 0, town: -0.5, road: 0.6, card: 1.2 }[g];
   return list.sort((a, b) => distance(a) - distance(b));
 }
 
@@ -103,7 +103,7 @@ const spare = (hand, cost) =>
 
 function chooseDiscard(view, topo) {
   const { hand } = view.players[view.me];
-  const goal = goals(view, topo)[0] || 'beacon';
+  const goal = goals(view, topo)[0] || 'town';
   const left = { ...hand };
   const cards = Object.fromEntries(RESOURCES.map((r) => [r, 0]));
   for (let i = 0; i < view.legal.owes; i++) {
@@ -123,7 +123,7 @@ function chooseFog(view, topo) {
     for (const v of topo.tiles[t].verts) {
       const b = view.buildings[v];
       if (!b) continue;
-      const weight = (PIPS[tile.num] || 0) * (b.kind === 'lighthouse' ? 2 : 1);
+      const weight = (PIPS[tile.num] || 0) * (b.kind === 'castle' ? 2 : 1);
       if (b.p === me) score -= weight * 2.5 + 2;
       else score += weight * (0.6 + view.players[b.p].openLight * 0.12) + (view.players[b.p].handSize ? 1 : 0);
     }
@@ -157,10 +157,10 @@ function chooseCard(view, topo) {
     if (fogged || forTitle || (view.phase === 'main' && Math.random() < 0.4)) return { type: 'card', card: 'warden' };
   }
   if (view.phase !== 'main') return null;
-  if (cards.includes('crew') && legal.causeway.length) return { type: 'card', card: 'crew' };
+  if (cards.includes('crew') && legal.road.length) return { type: 'card', card: 'crew' };
   if (cards.includes('salvage')) {
     const stock = total(view.bank);
-    for (const g of ['lighthouse', 'beacon']) {
+    for (const g of ['castle', 'town']) {
       if (!legal[g].length) continue;
       const lack = missing(me.hand, COSTS[g]);
       if (total(lack) === 2 && stock >= 2 && RESOURCES.every((r) => lack[r] <= view.bank[r])) {
@@ -230,17 +230,17 @@ export function chooseAction(view, memory = {}) {
   const toward = (e) => edgePromise(view, topo, e, have) + jitter(0.3);
 
   if (phase === 'setup') {
-    if (legal.beacon.length) {
-      return { type: 'beacon', at: best(legal.beacon, (v) => spotScore(view, topo, v, have) + jitter(0.8)) };
+    if (legal.town.length) {
+      return { type: 'town', at: best(legal.town, (v) => spotScore(view, topo, v, have) + jitter(0.8)) };
     }
-    return { type: 'causeway', at: best(legal.causeway, toward) };
+    return { type: 'road', at: best(legal.road, toward) };
   }
   if (phase === 'roll') return chooseCard(view, topo) || { type: 'roll' };
   if (phase === 'fog') return chooseFog(view, topo);
   if (phase === 'steal') {
     return { type: 'steal', from: best(legal.victims, (p) => view.players[p].openLight * 2 + view.players[p].handSize + jitter(1)) };
   }
-  if (phase === 'crew') return { type: 'causeway', at: best(legal.causeway, toward) };
+  if (phase === 'crew') return { type: 'road', at: best(legal.road, toward) };
 
   if (view.trade) {
     const answers = Object.entries(view.trade.replies);
@@ -250,34 +250,42 @@ export function chooseAction(view, memory = {}) {
     return { wait: true };
   }
 
-  if (legal.can.lighthouse) {
+  if (legal.can.castle) {
     const yieldOf = (v) => topo.verts[v].tiles.reduce((n, t) => n + (PIPS[view.board.tiles[t].num] || 0), 0);
-    return { type: 'lighthouse', at: best(legal.lighthouse, yieldOf) };
+    return { type: 'castle', at: best(legal.castle, yieldOf) };
   }
-  if (legal.can.beacon) {
-    return { type: 'beacon', at: best(legal.beacon, (v) => spotScore(view, topo, v, have)) };
+  if (legal.can.town) {
+    return { type: 'town', at: best(legal.town, (v) => spotScore(view, topo, v, have)) };
   }
   const card = chooseCard(view, topo);
   if (card) return card;
 
   const mine = view.players[me];
-  if (legal.can.causeway) {
-    const e = best(legal.causeway, toward);
+  if (legal.can.road) {
+    const e = best(legal.road, toward);
     const chasingTitle = view.longest.p !== me && mine.run >= 3 && mine.run + 2 >= view.longest.length;
-    const useful = edgePromise(view, topo, e, have) > 3 && mine.left.beacon > 0;
-    const waiting = legal.beacon.length > 0 && total(mine.hand) < 7;
-    if ((useful && !waiting) || (chasingTitle && !waiting)) return { type: 'causeway', at: e };
+    const useful = edgePromise(view, topo, e, have) > 3 && mine.left.town > 0;
+    const waiting = legal.town.length > 0 && total(mine.hand) < 7;
+    if ((useful && !waiting) || (chasingTitle && !waiting)) return { type: 'road', at: e };
   }
   if (legal.can.buy) {
-    const nearLighthouse = legal.lighthouse.length && total(missing(mine.hand, COSTS.lighthouse)) <= 1;
-    if (!nearLighthouse || total(mine.hand) > 7) return { type: 'buy' };
+    const nearCastle = legal.castle.length && total(missing(mine.hand, COSTS.castle)) <= 1;
+    if (!nearCastle || total(mine.hand) > 7) return { type: 'buy' };
   }
   const swap = tradeWithSupply(view, topo);
   if (swap) return swap;
-  if (memory.offeredOn !== view.turn) {
+  if (legal.can.offer && memory.offeredOn !== view.turn) {
     memory.offeredOn = view.turn;
     const offer = makeOffer(view, topo);
     if (offer) return offer;
   }
   return { type: 'end' };
+}
+
+/** The best few places to settle right now, for showing to new players. */
+export function strongSpots(view, count = 3) {
+  const topo = topologyOf(view.board);
+  const have = income(view, topo, view.me);
+  return view.legal.town.map((v) => [v, spotScore(view, topo, v, have)])
+    .sort((a, b) => b[1] - a[1]).slice(0, count).map(([v]) => v);
 }

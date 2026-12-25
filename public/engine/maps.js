@@ -3,7 +3,9 @@
 import { buildTopology, coastLoops, islands, hexKey, DIRS, UX, UY } from './geometry.js';
 import { hashSeed, next, pick, randInt, shuffle } from './rng.js';
 
-export const RESOURCES = ['driftwood', 'coral', 'kelp', 'glowcap', 'basalt'];
+export const RESOURCES = ['wood', 'clay', 'herbs', 'grain', 'stone'];
+/** What players read for each of them. */
+export const RES_NAMES = { wood: 'wood', clay: 'brick', herbs: 'wool', grain: 'hay', stone: 'stone' };
 
 export const PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
 
@@ -214,8 +216,9 @@ function ferryLinks(topo) {
   return links;
 }
 
-const TERRAIN_CYCLE = ['driftwood', 'kelp', 'glowcap', 'coral', 'basalt'];
-const NUMBER_PRIORITY = [6, 8, 5, 9, 4, 10, 3, 11, 6, 8, 5, 9, 4, 10, 3, 11, 2, 12];
+const TERRAIN_CYCLE = ['wood', 'herbs', 'grain', 'clay', 'stone'];
+// The first 18 are the standard set. All 28 are the set for five and six players: three of each, two of 2 and 12.
+const NUMBER_PRIORITY = [6, 8, 5, 9, 4, 10, 3, 11, 6, 8, 5, 9, 4, 10, 3, 11, 2, 12, 5, 9, 4, 10, 3, 11, 6, 8, 2, 12];
 
 function terrainPool(count) {
   const barrens = Math.max(1, Math.round(count / 19));
@@ -251,7 +254,7 @@ function layTiles(rng, topo, balanced) {
   const terrain = shuffle(rng, terrainPool(topo.tiles.length));
   const producing = terrain.filter((t) => t !== 'barren').length;
   const pool = [];
-  while (pool.length < producing) pool.push(NUMBER_PRIORITY[pool.length % 18]);
+  while (pool.length < producing) pool.push(NUMBER_PRIORITY[pool.length % NUMBER_PRIORITY.length]);
   const numbers = shuffle(rng, pool);
   const tiles = terrain.map((res) => ({ res, num: res === 'barren' ? 0 : numbers.pop() }));
   if (!balanced) return tiles;

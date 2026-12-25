@@ -51,10 +51,11 @@ function noise(start, length, { gain = 0.2, freq = 1200 } = {}) {
 
 const SOUNDS = {
   roll() { for (let i = 0; i < 7; i++) noise(i * 0.075 + Math.random() * 0.03, 0.06, { gain: 0.5, freq: 900 + Math.random() * 1400 }); },
+  tap() { tone(520, 0, 0.07, { type: 'triangle', gain: 0.06 }); },
   gain() { tone(784, 0, 0.16, { gain: 0.06 }); tone(1175, 0.07, 0.22, { gain: 0.05 }); },
-  causeway() { noise(0, 0.09, { gain: 0.6, freq: 500 }); noise(0.1, 0.08, { gain: 0.45, freq: 700 }); },
-  beacon() { noise(0, 0.1, { gain: 0.5, freq: 400 }); [523, 659, 784].forEach((f, i) => tone(f, 0.08 + i * 0.08, 0.4, { type: 'triangle', gain: 0.09 })); },
-  lighthouse() { [392, 523, 659, 1047].forEach((f, i) => tone(f, i * 0.1, 0.7, { type: 'triangle', gain: 0.1 })); },
+  road() { noise(0, 0.09, { gain: 0.6, freq: 500 }); noise(0.1, 0.08, { gain: 0.45, freq: 700 }); },
+  town() { noise(0, 0.1, { gain: 0.5, freq: 400 }); [523, 659, 784].forEach((f, i) => tone(f, 0.08 + i * 0.08, 0.4, { type: 'triangle', gain: 0.09 })); },
+  castle() { [392, 523, 659, 1047].forEach((f, i) => tone(f, i * 0.1, 0.7, { type: 'triangle', gain: 0.1 })); },
   fog() { tone(110, 0, 1.1, { type: 'sawtooth', gain: 0.05, slide: 0.8 }); tone(82, 0.1, 1.2, { gain: 0.14, slide: 0.85 }); },
   card() { noise(0, 0.12, { gain: 0.25, freq: 3000 }); tone(660, 0.05, 0.25, { type: 'triangle', gain: 0.06 }); },
   offer() { tone(587, 0, 0.15, { type: 'triangle', gain: 0.08 }); tone(740, 0.12, 0.25, { type: 'triangle', gain: 0.08 }); },

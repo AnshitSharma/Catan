@@ -1,0 +1,44 @@
+/* The table, the water and the places you can build. Loaded after style.css. */
+
+body { background: #4a2611; }
+
+/* water */
+.slab-shade { fill: #1c0a02; stroke: #1c0a02; opacity: .1; }
+.slab { fill: #1c4f74; }
+.sea-lines { fill: #3b86b5; }
+.shelf { fill: none; stroke: #a9dff0; opacity: .4; }
+.pier.under path { stroke: #3c2510; }
+
+/* Every place you can build: a white ring with a dark edge, so it reads on any land. */
+.target { outline: none; }
+.target .hit { fill: transparent; stroke: transparent; }
+.ring-edge { fill: rgba(255, 255, 255, .2); stroke: #0d1a26; stroke-width: 6.5; opacity: .72; }
+.ring { fill: none; stroke: #fff; stroke-width: 3.8; }
+.target.road .lane-edge { stroke: #0d1a26; stroke-width: 7; opacity: .35; } .target.road .lane { stroke: #fff; stroke-width: 3; opacity: .7; stroke-dasharray: 1 6; }
+.target.castle .ring-edge { fill: none; } .target.fog .ring-edge { fill: rgba(255, 255, 255, .1); } .target.fog .ring { stroke-linejoin: round; } .target.fog .ring-edge { stroke-linejoin: round; }
+.target .star { pointer-events: none; }
+[data-layer="targets"]:not(.choosing) .target { animation: appear .22s ease-out; }
+.target:focus-visible .ring { stroke: #ffc861; stroke-width: 4.4; }
+
+/* A faint piece under the mouse. */
+.target .ghost { opacity: 0; transition: opacity .12s; pointer-events: none; animation: none; }
+.target .ghost ellipse { opacity: 0; } /* the shadow stays on the ground, see .shade */
+.target .shade { fill: #06121c; opacity: 0; pointer-events: none; } .target.road .shade { fill: none; stroke: #06121c; stroke-width: 13; }
+@media (hover: hover) { .target:hover:not(.chosen) .ring-edge { fill: rgba(255, 255, 255, .42); } .target:hover:not(.chosen) .ghost { opacity: .55; } .target.fog:hover:not(.chosen) .ghost { opacity: .4; } }
+
+/* The chosen place: the real piece, lifted off the board, until it is confirmed. */
+/* Dimmed stroke by stroke: fading whole groups makes every frame of the bobbing piece slow. */
+.choosing .target:not(.chosen) .ring { stroke-opacity: .75; } .choosing .target:not(.chosen) .ring-edge { opacity: .42; } .choosing .target:not(.chosen) .star { opacity: .7; } .choosing .target:not(.chosen) :is(.lane, .lane-edge) { opacity: .2; }
+.target.chosen .ghost { opacity: 1; transform: translateY(-13px); animation: hover-piece 1.5s ease-in-out infinite alternate; }
+.target.castle.chosen .ghost { transform: translateY(-16px); }
+.target.fog.chosen .ghost { opacity: .78; }
+.building { transition: opacity .18s; } .building.under { opacity: .22; }
+.target.chosen .shade { opacity: .42; }
+.target .rings { transition: transform .22s var(--spring); } .target:is(.town, .road).chosen .rings { transform: scale(1.7); }
+.target.chosen .star { display: none; }
+.target.chosen .ring { stroke: #fff; stroke-width: 3; } .target.chosen .ring-edge { fill: rgba(255, 236, 176, .45); stroke: #ffb52e; stroke-width: 8; opacity: 1; } .target:is(.castle, .fog).chosen .ring { stroke-width: 4.5; } .target:is(.castle, .fog).chosen .ring-edge { stroke-width: 11; } .target.fog.chosen .ring-edge { fill: rgba(255, 255, 255, .22); }
+.target.road.chosen :is(.lane, .lane-edge) { opacity: 0; }
+@keyframes hover-piece { to { transform: translateY(-19px); } }
+/* Phones: the piece springs up once and stays there, so nothing repaints while you decide. */
+@media (max-width: 1000px), (pointer: coarse) { .target.chosen .ghost { animation: lift-piece .38s var(--spring); } }
+@keyframes lift-piece { from { transform: translateY(6px); opacity: .3; } }
