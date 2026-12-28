@@ -398,6 +398,7 @@ function nextTurn(s) {
   s.lead = null;
   s.turn++;
   s.phase = 'roll';
+  s.lastDice = s.dice; // Keep the last public roll available to reconnecting players.
   s.dice = null;
   clearTurn(s);
 }

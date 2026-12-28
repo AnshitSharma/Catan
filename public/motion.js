@@ -9,54 +9,37 @@ const quiet = () => still() || document.hidden;
 // ---------------------------------------------------------------- dice
 
 const PIP_SPOTS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-// How to turn a cube so that each number faces the player.
-const SHOW = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
-const face = (n) => `<div class="face f${n}">${Array.from({ length: 9 }, (_, i) => `<i class="${PIP_SPOTS[n].includes(i) ? 'on' : ''}"></i>`).join('')}</div>`;
-const turned = (n, x = 0, y = 0) => `rotateX(${SHOW[n][0] + x}deg) rotateY(${SHOW[n][1] + y}deg)`;
+const face = (n) => `<span class="die" aria-hidden="true">${Array.from({ length: 9 }, (_, i) =>
+  `<i class="${PIP_SPOTS[n].includes(i) ? 'on' : ''}"></i>`).join('')}</span>`;
 
 export class Dice {
-  constructor(host) {
+  constructor(host, stage) {
     this.host = host;
-    host.innerHTML = ['a', 'b'].map((k) => `<div class="die ${k}"><div class="cube">${[1, 2, 3, 4, 5, 6].map(face).join('')}</div></div>`).join('');
+    this.stage = stage;
     host.hidden = true;
-    host.setAttribute('role', 'img');
+    host.setAttribute('role', 'status');
+    host.setAttribute('aria-atomic', 'true');
   }
 
   set(dice) {
-    this.host.hidden = !dice;
-    if (!dice) return;
-    this.host.setAttribute('aria-label', `Rolled ${dice[0] + dice[1]}`);
-    this.host.querySelectorAll('.cube').forEach((el, i) => { el.style.transform = turned(dice[i]); });
+    // Retain the last public roll between turns, including on older servers.
+    if (!dice || this.last === dice.join()) return;
+    this.last = dice.join();
+    const [a, b] = dice;
+    this.host.hidden = false;
+    this.host.innerHTML = `<span class="sr">Last roll: ${a} plus ${b} equals </span>${face(a)}${face(b)}<strong>${a + b}</strong>`;
   }
 
-  /** Throw across the middle of `stage`, settle, then slide back to the tray. Resolves once the roll can be read. */
-  async throw(dice, stage) {
+  async throw(dice) {
     this.set(dice);
-    if (quiet()) return;
-    const home = this.host.getBoundingClientRect();
-    const area = stage.getBoundingClientRect();
-    const dx = area.left + area.width / 2 - (home.left + home.width / 2);
-    const dy = area.top + area.height / 2 - (home.top + home.height / 2);
-    const side = Math.min(260, area.width * 0.45);
-    this.host.querySelectorAll('.die').forEach((el, i) => {
-      const cube = $('.cube', el);
-      const out = i ? 26 : -26;
-      const at = (x, y, s) => `translate(${dx + x}px, ${dy + y}px) scale(${s})`;
-      el.animate([
-        { transform: at(side + out, 130 - i * 50, 1.5), opacity: 0, easing: 'ease-out' },
-        { transform: at(side * 0.55 + out, -70, 2), opacity: 1, offset: 0.16, easing: 'ease-in' },
-        { transform: at(side * 0.2 + out, 18, 1.8), offset: 0.34, easing: 'ease-out' },
-        { transform: at(out * 1.2, -26, 1.9), offset: 0.46, easing: 'ease-in' },
-        { transform: at(out, 8, 1.8), offset: 0.58, easing: 'ease-out' },
-        { transform: at(out, 8, 1.8), offset: 0.8, easing: 'cubic-bezier(.5, 0, .2, 1)' },
-        { transform: 'none' },
-      ], { duration: 1750, delay: i * 60, fill: 'backwards' });
-      cube.animate([
-        { transform: turned(dice[i], 540 + i * 180, 720), easing: 'cubic-bezier(.3, .45, .75, .9)' }, // stops as it lands, without a slow last turn
-        { transform: turned(dice[i]) },
-      ], { duration: 1020 + i * 60, fill: 'backwards' });
-    });
-    await wait(1180);
+    const pair = document.createElement('div');
+    pair.className = 'roll-result';
+    pair.setAttribute('aria-hidden', 'true');
+    pair.innerHTML = dice.map(face).join('');
+    this.stage.append(pair);
+    // The pause is independent of animation events, including Windows reduced motion.
+    await wait(1900);
+    pair.remove();
   }
 }
 

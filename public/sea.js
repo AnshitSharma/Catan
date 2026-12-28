@@ -2,7 +2,7 @@
 // so it costs nothing while people play.
 
 const PLANK = 138; // height of one board, in screen pixels
-const WOODS = ['#935629', '#8e5227', '#97592c', '#8c5026'];
+const WOODS = ['#a96031', '#a45d30', '#ad6434', '#a76134'];
 
 function numbers(seed) {
   let a = seed >>> 0;
@@ -31,7 +31,7 @@ function plank(c, y, w, i) {
   for (let n = 0; n < 12; n++) {
     const base = y + (n + rand()) * (PLANK / 12);
     const [bend, sway] = [rand() * 7, 1 + rand() * 3];
-    c.strokeStyle = `rgba(48,20,6,${0.05 + rand() * 0.07})`;
+    c.strokeStyle = `rgba(48,20,6,${0.015 + rand() * 0.025})`;
     c.lineWidth = 1 + rand();
     c.beginPath();
     for (let x = -20; x <= w + 20; x += 24) {
@@ -43,7 +43,7 @@ function plank(c, y, w, i) {
   c.restore();
   c.fillStyle = 'rgba(255,205,145,.17)';
   c.fillRect(0, y, w, 1.5);
-  c.fillStyle = 'rgba(24,8,2,.45)';
+  c.fillStyle = 'rgba(54,26,12,.25)';
   c.fillRect(0, y + PLANK - 2, w, 2);
 }
 
@@ -65,10 +65,10 @@ export function startSea(canvas) {
     // Lamp light over the middle of the table, falling away to the corners.
     const reach = Math.hypot(w, h) / 2;
     const light = c.createRadialGradient(w / 2, h * 0.44, 0, w / 2, h * 0.44, reach);
-    light.addColorStop(0, 'rgba(255,190,112,.26)');
+    light.addColorStop(0, 'rgba(255,201,132,.18)');
     light.addColorStop(0.42, 'rgba(255,170,90,.07)');
     light.addColorStop(0.6, 'rgba(40,15,3,.12)');
-    light.addColorStop(1, 'rgba(18,6,1,.74)');
+    light.addColorStop(1, 'rgba(30,14,5,.37)');
     c.fillStyle = light;
     c.fillRect(0, 0, w, h);
   }

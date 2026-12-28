@@ -32,7 +32,7 @@ const blank = () => Object.fromEntries(RESOURCES.map((r) => [r, 0]));
 const NO_MOVES = { road: [], town: [], castle: [], fog: [], victims: [], cards: [], can: {}, rates: {}, owes: 0 };
 const ui = {
   mode: null, sheet: null, give: blank(), want: blank(), pick: blank(), drop: blank(), levy: null, partner: 'supply', swap: { give: null, want: null }, who: null,
-  side: innerWidth > 1700, confirm: null, rolling: false, sent: null, seenChat: 0, counter: false, last: null,
+  side: false, confirm: null, rolling: false, sent: null, seenChat: 0, counter: false, last: null,
   overSeen: false, rolledAt: -1e4, target: null,
 };
 /** Nothing chosen or open in one game may carry over into the next. */
@@ -277,13 +277,23 @@ function renderTable(moves) {
     app.className = 'table';
     app._html = null;
     app.innerHTML = `
-      <div class="wordmark"><img src="favicon.svg" alt="">Lanternreach</div>
-      <button class="recent" data-act="side"></button>
+      <section class="supply" aria-label="Your remaining pieces"></section>
+      <div class="rail">
+        <section class="dice-tray" tabindex="0" aria-label="Last roll and resources gathered">
+          <div class="dice"></div><div class="tally-up"></div>
+        </section>
+
+        <div class="zoom-controls" role="group" aria-label="Board zoom">
+          <button data-act="zoom" data-factor="0.8" aria-label="Zoom out">&minus;</button>
+          <button data-act="fit" aria-label="Fit entire board">Fit</button>
+          <button data-act="zoom" data-factor="1.25" aria-label="Zoom in">+</button>
+        </div>
+      </div>
       <section class="players" aria-label="Players"></section>
       <section class="costs" aria-label="Build costs"></section>
       <section class="centre"><div class="prompt" role="status" aria-live="polite"></div><div class="board-host"></div>
-        <p class="ticker" aria-hidden="true"></p><div class="placing"></div>
-        <div class="dice-tray"><div class="tally-up"></div><div class="dice"></div></div><div class="offer"></div></section>
+        <div class="placing"></div>
+        <div class="offer"></div></section>
       <div class="coach"></div><nav class="tools" aria-label="Table tools"></nav>
       <aside class="side panel"><header><h2>Log and chat</h2><button class="icon-btn" data-act="side" aria-label="Close log">${icon('close')}</button></header>
         <ol class="log"></ol>${isWatching() ? '' : '<form data-form="chat"><label for="chat" class="sr">Message</label><input id="chat" maxlength="200" autocomplete="off" placeholder="Say something"><button class="btn small">Send</button></form>'}</aside>
@@ -291,7 +301,7 @@ function renderTable(moves) {
     : '<div class="hand"><div class="fan"></div><div class="reach-cards"></div></div><div class="actions"></div>'}</section>`;
     board = new BoardView($('.board-host'), pickSpot);
     board.onSelect = () => { play('tap'); paintPlacing(); };
-    dice = new Dice($('.dice'));
+    dice = new Dice($('.dice'), $('.board-host'));
     hand = isWatching() ? null : new Hand($('.fan'), tapCard);
     if (g().seq === 0 && !still()) {
       app.classList.add('opening');
@@ -307,9 +317,10 @@ function renderTable(moves) {
   if (hand) hand.update(mine().hand, moves);
   paintReach();
   paintCosts();
+  paintSupply();
   paintActions();
   paintTools();
-  if (!ui.rolling) dice.set(g().dice);
+  if (!ui.rolling) dice.set(g().dice ?? g().lastDice);
   paintTally();
   paintOffer();
   paintLog();
@@ -317,6 +328,25 @@ function renderTable(moves) {
   paintSheet(); // may close a finished sheet, and a tip waits for that
   paintCoach();
   document.title = g().phase === 'over' ? 'Game over · Lanternreach' : myTurn() ? '● Your turn · Lanternreach' : 'Lanternreach';
+}
+
+// Small vector portraits remain distinct at game-table scale.
+function portrait(i) {
+  const [skin, hair, shirt] = [
+    ['#bc7550','#291b1b','#e9ac35'], ['#885035','#201821','#aa3444'], ['#edb179','#fff1ce','#79468d'],
+    ['#ffcd99','#8f432b','#336783'], ['#b37556','#392426','#357158'], ['#e7a87f','#512d32','#664476'],
+  ][i];
+  return `<svg class="portrait" aria-hidden="true" viewBox="0 0 80 80">
+    <path d="M0 80Q2 64 32 60H48Q78 64 80 80" fill="${shirt}"/>
+    <path d="M32 50V61L40 71L48 61V50" fill="${skin}" stroke="#5c301f"/>
+    <path d="M21 34Q13 30 20 45L24 46Q25 56 40 61Q55 56 56 46L60 45Q67 30 59 34V23Q56 10 40 10Q22 10 21 27Z" fill="${skin}" stroke="#532e21"/>
+    <path fill="${hair}" d="${['M21 39Q8 3 39 6Q70 3 58 39L54 23L46 25L48 21L29 26L26 21Z','M20 37Q14 7 39 8Q66 8 60 37L54 21Q38 24 26 20Z','M21 40Q9 23 23 14Q41 2 56 15Q69 22 59 39L54 23Q42 17 25 23Z M24 46Q40 57 56 46Q53 64 40 68Q26 64 24 46Z'][i%3]}"/>
+    <path d="M26 31L35 32M45 32L54 31" stroke="${hair}" stroke-width="3" stroke-linecap="round"/>
+    <path d="M26 36Q30 33 36 36Q31 40 26 36 M44 36Q50 33 54 36Q49 40 44 36" fill="white"/>
+    <circle cx="32" cy="36" r="2"/><circle cx="48" cy="36" r="2"/>
+    <path d="M40 36L37 44L42 45M33 49Q40 53 47 49" stroke="#53291b" stroke-width="1.6" fill="none"/>
+    <path d="M27 62L39 72L32 77L19 64M53 62L41 72L48 77L61 64" fill="#ffdf85"/>
+  </svg>`;
 }
 
 function paintPlayers() {
@@ -332,7 +362,7 @@ function paintPlayers() {
     const status = seat.away ? 'Bot is playing' : !seat.online ? 'Disconnected' : isExtraTurn(v) && v.current === i ? 'Extra turn' : p.bot ? 'Bot' : i === v.me ? 'You' : '';
     const stat = (ic, n, title, best = false) => `<span title="${title}" class="${best ? 'best' : ''}">${icon(ic)}${n}</span>`;
     return `<button class="player ${busy && v.phase !== 'over' ? 'turn' : ''} ${i === v.me ? 'me' : ''}" data-act="player" data-player="${i}" style="--p:${c.main};--pd:${c.dark};--pl:${c.light}">
-      <span class="who-row"><i class="crest">${esc([...p.name][0].toUpperCase())}</i><span class="name"><b>${esc(p.name)}</b>${status ? `<em>${status}</em>` : ''}</span><span class="light" title="${p.light} of ${v.options.target} points">${p.light}<small>/${v.options.target}</small></span></span>
+      <span class="who-row"><i class="crest">${portrait(i)}</i><span class="name"><b>${esc(p.name)}</b>${status ? `<em>${status}</em>` : ''}</span><span class="light" title="${p.light} of ${v.options.target} points">${p.light}<small>/${v.options.target}</small></span></span>
       <span class="stats">${stat('hand', p.handSize, 'Resource cards in hand')}${stat('cards', p.cardCount, 'Reach cards in hand')}${stat('warden', p.wardens, 'Fog Wardens played', v.wardens.p === i)}${stat('run', p.run, 'Longest road', v.longest.p === i)}</span>
       ${reply ? `<span class="bubble ${reply.answer}">${{ yes: 'Deal', no: 'No thanks', counter: 'Counter-offer' }[reply.answer]}</span>` : ''}
     </button>`;
@@ -340,7 +370,22 @@ function paintPlayers() {
 }
 
 /** A small picture of one of a player's own pieces. */
-const pieceIcon = (kind, color, cls = '') => `<svg class="piece-icon ${cls}" viewBox="-29 -36 58 54" aria-hidden="true" style="color:${PLAYER_COLORS[color].main}">${kind === 'road' ? beam('M-20 3 20-18', color, ['-20 3', '20 -18']) : pieceArt(kind, color)}</svg>`;
+const pieceIcon = (kind, color, cls = '') => `<svg class="piece-icon ${cls}" viewBox="-29 -36 58 54" aria-hidden="true" style="color:${PLAYER_COLORS[color].main}">${kind === 'road' ? beam('M-20 3 20-18', color) : pieceArt(kind, color)}</svg>`;
+
+function paintSupply() {
+  const player = mine();
+  if (!player) return;
+  const { left, color } = player;
+  const row = kind => `<div class="stock-${kind}" title="${left[kind]} of ${PIECES[kind]} ${kind}s left">
+    ${Array.from({ length: PIECES[kind] }, (_, i) =>
+      `<i class="${i < left[kind] ? '' : 'used'}">${kind === 'road' ? '' : pieceIcon(kind, color)}</i>`).join('')}</div>`;
+  const panel = $('.supply');
+  panel.style.setProperty('--p', PLAYER_COLORS[color].main);
+  panel.style.setProperty('--pd', PLAYER_COLORS[color].dark);
+  paint(panel, `<div class="pieces">${row('road')}${row('town')}${row('castle')}</div>
+    <button class="deck" data-act="${g().legal.can.buy ? 'buy' : 'why'}" ${ui.rolling ? 'disabled' : ''} data-kind="card"
+      aria-label="Reach cards, ${g().deckLeft} left"><span>?</span><b>${g().deckLeft}</b></button>`);
+}
 
 function promptText() {
   const v = g();
@@ -358,9 +403,9 @@ function promptText() {
     const second = v.setup.step >= v.players.length;
     return v.setup.vertex === null
       ? [`Place your ${second ? 'second' : 'first'} town`, second ? 'You start with one card from each tile it touches.' : 'Look for high-dot numbers and different terrain.']
-      : ['Now add a road', 'It has to touch the town you just placed.'];
+      : [second ? 'Place your second road' : 'Place your first road', 'Pick a ring beside your new town.'];
   }
-  if (v.phase === 'roll') return ['Your turn', v.legal.cards.length ? 'Roll the dice, or play a card first.' : 'Roll the dice.'];
+  if (v.phase === 'roll') return ['Roll the dice', v.legal.cards.length ? 'You can play a card first.' : ''];
   if (v.phase === 'fog') return ['Move the fog', 'Pick a tile to block.'];
   if (v.phase === 'steal') return ['Take a card', 'Choose who to take it from.'];
   if (v.phase === 'crew') return ['Road Crew', `Place ${v.freeRoads} free road${v.freeRoads > 1 ? 's' : ''}.`];
@@ -412,14 +457,15 @@ function paintCosts() {
     const lack = short(cost, me ? me.hand : cost); // people watching just see the prices
     const why = me ? whyNot(kind) : 'You are watching';
     const price = Object.entries(cost).map(([r, n]) => `<span class="need ${lack[r] ? 'short' : ''}" data-n="${n}" data-has="${me && lack[r] ? `${n - lack[r]}/${n}` : n}" title="${RES_INFO[r].name}">${Array.from({ length: n }, (_, i) => `<i class="${i < n - lack[r] ? 'have' : ''}">${icon(r)}</i>`).join('')}</span>`).join('');
-    const left = `${kind === 'card' ? v.deckLeft : me ? me.left[kind] : PIECES[kind]} left`;
+    const remaining = me ? `${me.left[kind]}/${PIECES[kind]}` : PIECES[kind];
+    const left = `${kind === 'card' ? v.deckLeft : remaining} left`;
     const out = kind === 'card' ? !v.deckLeft : me && !me.left[kind];
     // Faded pictures already show what is missing, so words only appear when the reason is something else.
     const note = !me ? '' : ui.mode === kind ? 'Cancel' : !why ? (kind === 'card' ? 'Buy' : 'Build') : v.legal.can.end && !out && !total(lack) ? whyNot(kind, true) : '';
     return `<button class="build ${ui.mode === kind ? 'on' : ''} ${why ? 'off' : ''} ${out ? 'out' : ''}" data-act="${why ? 'why' : kind === 'card' ? 'buy' : 'mode'}" data-kind="${kind}" data-key="b-${kind}" ${why ? 'aria-disabled="true"' : ''} aria-label="${label}. Costs ${describe(cost)}. ${left}. ${why || 'Ready to build'}">
       ${kind === 'card' ? icon('cards', 'art') : pieceIcon(kind, color, 'art')}<span class="what"><b>${label}</b><small>${worth}</small></span><span class="left-n">${left}</span><span class="cost">${price}</span><span class="why">${note}</span></button>`;
   };
-  paint($('.costs'), `<h2>Build</h2>${row('road', 'Road', '')}${row('town', 'Town', '1 point')}${row('castle', 'Castle', '2 points')}${row('card', 'Reach card', '')}`);
+  paint($('.costs'), `<h2>Build costs</h2>${row('road', 'Road', '')}${row('town', 'Town', '1 point')}${row('castle', 'Castle', '2 points')}${row('card', 'Reach card', '')}`);
   if (ui.rolling) lockActions();
 }
 
@@ -429,6 +475,7 @@ function paintActions() {
   const { can } = v.legal;
   const me = mine();
   $('.dock').style.setProperty('--p', PLAYER_COLORS[me.color].main);
+  if (v.phase === 'setup') { paint($('.actions'), ''); return; }
   const main = v.phase === 'over'
     ? '<button class="btn gold big main" data-act="results" data-key="main">See results</button>'
     : can.roll ? `<button class="btn gold big main glow" data-act="roll" data-key="main">${icon('dice')}Roll</button>`
@@ -439,8 +486,8 @@ function paintActions() {
 }
 /** No moves while the dice are in the air. The next paint starts from scratch. */
 function lockActions() {
-  document.querySelectorAll('.actions button, .costs button').forEach((b) => { b.disabled = true; });
-  for (const el of [$('.actions'), $('.costs')]) if (el) el._html = null;
+  document.querySelectorAll('.actions button, .costs button, .deck').forEach((b) => { b.disabled = true; });
+  for (const el of [$('.actions'), $('.costs'), $('.supply')]) if (el) el._html = null;
 }
 
 function paintTools() {
@@ -455,38 +502,57 @@ function paintTools() {
 function paintTally() {
   const v = g();
   const { last } = ui;
-  if (!v.dice || !last || ui.rolling) { paint($('.tally-up'), ''); return; }
+  if (!last || ui.rolling) { paint($('.tally-up'), ''); return; }
   const rows = v.players.flatMap((p, i) => (last.gains[i] ? [`<li>${seatDot(p.color)}<b>${i === v.me ? 'You' : esc(p.name)}</b>${RESOURCES.filter((r) => last.gains[i][r]).map((r) => `<span>+${last.gains[i][r]}${icon(r)}</span>`).join('')}</li>`] : []));
-  paint($('.tally-up'), `<strong class="${last.sum === 7 ? 'seven' : ''}">${last.sum}</strong><ul>${rows.join('') || `<li>${last.sum === 7 ? 'The fog moves' : 'Nobody gathers'}</li>`}</ul>`);
+  paint($('.tally-up'), `<ul>${rows.join('') || `<li>${last.sum === 7 ? 'The fog moves' : 'Nobody gathers'}</li>`}</ul>`);
 }
 
-const pile = (cards) => RESOURCES.filter((r) => cards[r]).map((r) => `<span class="chip">${cards[r]}${icon(r)}</span>`).join('') || '<span class="chip">Nothing</span>';
+// All amounts on screen are from the seated player's perspective.
+const offerKey = t => JSON.stringify([t.from, t.give, t.want]);
+const canPay = cards => RESOURCES.every(r => mine().hand[r] >= cards[r]);
+const tradeArt = r => `<span class="resource-face ${r}">${icon(r)}<b>${RES_INFO[r].name}</b></span>`;
+const tradeButton = (act, label, glyph, tone, enabled = true, attrs = '') =>
+  `<button class="trade-action ${tone}" data-act="${act}" aria-label="${label}" title="${label}" ${attrs} ${enabled ? '' : 'disabled'}>${icon(glyph)}<span>${label}</span></button>`;
+
+function tradeAmounts(get, pay) {
+  const amounts = (bundle, sign, cls) => RESOURCES.filter(r => bundle[r]).map(r =>
+    `<span class="amount ${cls}"><strong>${sign}${bundle[r]}</strong>${tradeArt(r)}</span>`).join('');
+  return `<div class="trade-amounts">${amounts(get, '+', 'gain')}${amounts(pay, '−', 'loss')}</div>`;
+}
 
 function paintOffer() {
   const v = g();
   const t = v.trade;
   const el = $('.offer');
-  if (!t || v.me === null) { ui.counter = false; paint(el, ''); return; }
-  const deal = JSON.stringify([t.from, t.give, t.want]);
-  const show = el._deal === deal && el.firstChild ? refresh : paint; // answers arrive without the card sliding in again
+  if (!t || v.me === null || t.replies[v.me]) { paint(el, ''); return; }
+  const deal = offerKey(t);
+  const show = el._deal === deal && el.firstChild ? refresh : paint;
   el._deal = deal;
   if (t.from === v.me) {
-    show(el, `<div class="panel offer-card"><h3>Your offer</h3><div class="swap"><div><small>You give</small>${pile(t.give)}</div>${icon('trade')}<div><small>You get</small>${pile(t.want)}</div></div>
-      <ul>${v.players.map((p, i) => {
+    const responses = v.players.map((p, i) => {
       if (i === v.me) return '';
-      const r = t.replies[i];
-      const affordable = r && r.answer !== 'no' && RESOURCES.every((x) => mine().hand[x] >= r.give[x]);
-      return `<li>${seatDot(p.color)}<b>${esc(p.name)}</b>${!r ? '<em class="thinking">Thinking</em>' : r.answer === 'no' ? '<em>Said no</em>'
-        : `${r.answer === 'counter' ? `<span class="counter">wants ${pile(r.give)} for ${pile(r.want)}</span>` : ''}<button class="btn small gold" data-act="deal" data-with="${i}" ${affordable ? '' : 'disabled'}>Trade</button>`}</li>`;
-    }).join('')}</ul><button class="btn small" data-act="withdraw">Withdraw offer</button></div>`);
+      const reply = t.replies[i];
+      const counter = reply?.answer === 'counter';
+      const willing = counter || reply?.answer === 'yes';
+      const status = !reply ? 'Waiting' : counter ? 'Counteroffer' : willing ? 'Accepted' : 'Declined';
+      return `<li><div>${seatDot(p.color)}<b>${esc(p.name)}</b><small>${status}</small></div>
+        ${counter ? tradeAmounts(reply.want, reply.give) : ''}
+        ${willing ? tradeButton('deal', 'Trade', 'check', 'accept', canPay(reply.give), `data-with="${i}"`) : ''}</li>`;
+    }).join('');
+    show(el, `<div class="offer-card outgoing"><h3>Your offer</h3>${tradeAmounts(t.want, t.give)}
+      <ul>${responses}</ul><button class="btn small" data-act="withdraw">Withdraw offer</button></div>`);
     return;
   }
-  if (t.replies[v.me]) { paint(el, ''); return; }
-  const canPay = RESOURCES.every((r) => mine().hand[r] >= t.want[r]);
-  show(el, `<div class="panel offer-card"><h3>${esc(v.players[t.from].name)} wants to trade</h3>
-    <div class="swap"><div><small>You give</small>${pile(t.want)}</div>${icon('trade')}<div><small>You get</small>${pile(t.give)}</div></div>
-    <div class="buttons"><button class="btn small gold" data-act="reply-yes" ${canPay ? '' : 'disabled'}>${canPay ? 'Accept' : 'Not enough cards'}</button>
-    <button class="btn small" data-act="reply-counter" ${total(mine().hand) ? '' : 'disabled'}>Counter</button><button class="btn small" data-act="reply-no">Decline</button></div></div>`);
+  const enough = canPay(t.want);
+  show(el, `<div class="offer-card incoming">
+    <h3>Offer from <b>${esc(v.players[t.from].name)}</b> ${icon('trade')}</h3>
+    ${tradeAmounts(t.give, t.want)}
+    ${enough ? '' : '<small>You don’t have all the requested cards.</small>'}
+    <div class="trade-buttons">
+      ${tradeButton('reply-no', 'Decline', 'close', 'reject')}
+      ${tradeButton('reply-counter', 'Counter', 'trade', 'amend', total(mine().hand) > 0)}
+      ${tradeButton('reply-yes', 'Accept', 'check', 'accept', enough)}
+    </div></div>`);
 }
 
 function paintLog() {
@@ -495,9 +561,6 @@ function paintLog() {
   const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   if (ui.side) ui.seenChat = room.chat.at(-1)?.n ?? 0;
   const chat = room.chat.slice(-30).map((c) => `<li class="chat"><b style="color:${PLAYER_COLORS[room.seats[c.p]?.color ?? 'ivory'].light}">${esc(room.seats[c.p]?.name ?? c.name ?? 'Someone')}</b> ${esc(c.text)}</li>`).join('');
-  paint($('.recent'), '<b>Recent turns</b>' + v.log.slice(-3).map(l => `<span>${esc(l.text)}</span>`).join(''));
-  const lately = v.log.at(-1);
-  paint($('.ticker'), ui.side || !lately ? '' : `<i style="background:${lately.p === null ? 'var(--gold)' : PLAYER_COLORS[v.players[lately.p].color].main}"></i>${esc(lately.text)}`);
   paint(el, v.log.slice(-60).map((l) => `<li ${l.p === null ? 'class="note"' : `style="--p:${PLAYER_COLORS[v.players[l.p].color].main}"`}>${esc(l.text)}</li>`).join('') + (chat ? `<li class="chat-head">Chat</li>${chat}` : ''));
   if (atEnd || !el._seen) { el.scrollTop = el.scrollHeight; el._seen = true; }
 }
@@ -582,9 +645,9 @@ function tapCard(res) {
 
 const canSwap = (res) => mine().hand[res] >= g().legal.rates[res];
 
-/** Starts with the supply when it would take something you hold, and with the players when it would not. */
+/** Normal turns start with players. Extra building turns only allow the bank. */
 function openTrade(res = null) {
-  const supply = !g().legal.can.offer || (res ? canSwap(res) : RESOURCES.some(canSwap));
+  const supply = !g().legal.can.offer;
   openSheet('trade', {
     counter: false, mode: null, partner: supply ? 'supply' : 'players', want: blank(),
     give: { ...blank(), ...(res && { [res]: 1 }) }, swap: { give: res, want: null },
@@ -630,35 +693,66 @@ function supplySwap() {
   return { give: give && canSwap(give) ? give : null, want: want && want !== give && g().bank[want] ? want : null };
 }
 
-/** One tap gives the full price of 4 (or 3 or 2 with a harbour), a second tap picks the card you get. */
-function supplyTrade() {
-  const { hand: held } = mine();
-  const { rates } = g().legal;
-  const { give, want } = supplySwap();
-  const label = give && want ? `Give ${rates[give]} ${RES_NAMES[give]}, get 1 ${RES_NAMES[want]}`
-    : give ? 'Now pick the card you get' : RESOURCES.some(canSwap) ? 'Pick what you give' : 'Not enough cards of one kind yet';
-  return `<h3>You give${RESOURCES.some((r) => rates[r] < 4) ? '<small>cheaper with your harbours</small>' : ''}</h3><div class="tiles">${RESOURCES.map((r) => choice(r, r === give, !canSwap(r), `${canSwap(r) ? 'Give' : 'Needs'} ${rates[r]}<br>have ${held[r]}`, `data-act="swap" data-side="give" data-key="swap-give-${r}"`, rates[r])).join('')}</div>
-    <h3>You get</h3><div class="tiles">${RESOURCES.map((r) => choice(r, r === want, r === give || !g().bank[r], g().bank[r] ? '' : 'None left', `data-act="swap" data-side="want" data-key="swap-want-${r}"`, 1)).join('')}</div>
-    <div class="buttons split"><button class="btn big gold" data-act="supply" data-key="go" ${give && want ? '' : 'disabled'}>${label}</button></div>`;
+function tradeParty(index, bank) {
+  if (index == null) return `<span class="party"><i>${icon(bank ? 'cards' : 'hand')}</i>${bank ? 'Bank' : 'Other players'}</span>`;
+  const p = g().players[index];
+  return `<span class="party"><i style="background:${PLAYER_COLORS[p.color].dark}">${portrait(index)}</i><b>${esc(p.name)}</b></span>`;
 }
 
-/** Any mix of cards, for players to agree to. Also used for a counter-offer. */
-function playerTrade(act, label) {
-  const { hand: held } = mine();
-  const ready = total(ui.give) > 0 && total(ui.want) > 0;
-  return `<h3>You give</h3><div class="tiles two-line">${RESOURCES.map((r) => tile('give', r, ui.give[r], ui.want[r] ? 0 : held[r], `have ${held[r]}`)).join('')}</div>
-    <h3>You get</h3><div class="tiles">${RESOURCES.map((r) => tile('want', r, ui.want[r], ui.give[r] ? 0 : 9, '')).join('')}</div>
-    <div class="buttons split"><button class="btn big gold" data-act="${act}" data-key="go" ${ready ? '' : 'disabled'}>${ready ? label : total(ui.give) ? 'Now pick what you get' : 'Pick what you give'}</button></div>`;
+// The same two rows handle player offers, counteroffers and fixed-price bank trades.
+function tradeEditor() {
+  const v = g();
+  const bank = !ui.counter && (ui.partner === 'supply' || !v.legal.can.offer);
+  const swap = supplySwap();
+  const held = mine().hand;
+  const row = side => {
+    const pay = side === 'give';
+    const title = pay ? 'You give' : 'You get';
+    const other = pay ? 'want' : 'give';
+    const party = pay ? v.me : ui.counter ? v.trade.from : null;
+    return `<div class="trade-row ${side}">
+      <div class="trade-party">${tradeParty(party, bank)}<strong>${title}</strong></div>
+      ${RESOURCES.map(r => {
+        const price = pay ? v.legal.rates[r] : 1;
+        const n = bank ? (swap[side] === r ? price : 0) : ui[side][r];
+        const max = pay ? held[r] : 99;
+        const disabled = bank ? (pay ? !canSwap(r) : !v.bank[r] || swap.give === r) : ui[other][r] || n >= max;
+        const note = pay ? `${held[r]} held${bank ? ' · ' + price + ':1' : ''}` : bank ? `${v.bank[r]} left` : '';
+        const data = bank ? `data-act="swap" data-side="${side}"` : `data-act="step" data-group="${side}" data-d="1"`;
+        return `<div class="trade-slot ${n ? 'selected' : ''}">
+          <button class="pick-resource" ${data} data-res="${r}" data-key="trade-${side}-${r}"
+            aria-label="${title} ${RES_NAMES[r]}, ${n} selected, ${note}" ${disabled ? 'disabled' : ''}>
+            ${tradeArt(r)}<small>${note}</small>
+          </button>
+          ${n ? `<output>${pay ? '−' : '+'}${n}</output>` : ''}
+          ${n && !bank ? `<button class="remove-resource" data-act="step" data-group="${side}" data-res="${r}" data-d="-1"
+            aria-label="Remove one ${RES_NAMES[r]} from ${title}" data-key="remove-${side}-${r}">−</button>` : ''}
+        </div>`;
+      }).join('')}</div>`;
+  };
+  const original = ui.counter && RESOURCES.every(r => ui.want[r] === v.trade.give[r] && ui.give[r] === v.trade.want[r]);
+  const ready = bank ? swap.give && swap.want : total(ui.want) && total(ui.give) && canPay(ui.give);
+  const [action, label] = bank ? ['supply', 'Trade'] : original ? ['reply-yes', 'Accept']
+    : ui.counter ? ['send-counter', 'Send counteroffer'] : ['offer', 'Send offer'];
+  const hint = bank ? 'Choose what you want, then select a payment at your harbour rate.'
+    : ui.counter ? 'Accept this offer, change the cards to counter, or decline.'
+    : 'Choose what you want and what you’ll give. Everyone can respond.';
+  const tab = (id, text, selected) => `<button data-act="partner" data-with="${id}" aria-pressed="${selected}">${text}</button>`;
+  return sheet(bank ? 'Bank trade' : ui.counter ? 'Offer' : 'Player trade', `
+    <p class="trade-instruction">${hint}</p>
+    ${row('want')}${row('give')}
+    <footer class="trade-footer">
+      ${!bank && !canPay(ui.give) ? '<small>Reduce what you give to match your hand.</small>' : ''}
+      ${!ui.counter && v.legal.can.offer ? `<div class="trade-tabs">${tab('players','Players',!bank)}${tab('supply','Bank',bank)}</div>` : ''}
+      <div class="trade-buttons">
+        ${ui.counter ? tradeButton('reply-no','Decline','close','reject') : tradeButton('close','Cancel','close','reject')}
+        ${tradeButton(action, label, 'check', 'accept', ready, 'data-key="go"')}
+      </div>
+    </footer>`, { cls: 'exchange' });
 }
 
 const SHEETS = {
-  trade() {
-    if (ui.counter) return sheet('Make a counter-offer', playerTrade('send-counter', 'Send counter-offer'), { cls: 'slide' });
-    const supply = ui.partner === 'supply' || !g().legal.can.offer;
-    const tab = (id, text, on) => `<button class="${on ? 'on' : ''}" data-act="partner" data-with="${id}" data-key="with-${id}" aria-pressed="${on}">${text}</button>`;
-    return sheet(g().legal.can.offer ? 'Trade' : 'Trade with the bank', `${g().legal.can.offer ? `<div class="seg">${tab('supply', 'With the bank', supply)}${tab('players', 'With players', !supply)}</div>` : ''}
-      ${supply ? supplyTrade() : playerTrade('offer', 'Send offer')}`, { cls: 'slide' });
-  },
+  trade: tradeEditor,
   discard() {
     const { owes } = g().legal;
     const n = total(ui.drop);
@@ -767,7 +861,10 @@ function paintSheet() {
     if (!v.legal.owes && ui.sheet === 'discard') ui.sheet = null;
     if (v.phase === 'steal' && myTurn() && ui.sheet !== 'steal') { openSheet('steal'); return; }
     if (ui.sheet === 'steal' && !(v.phase === 'steal' && myTurn())) ui.sheet = null;
-    if (ui.sheet === 'trade' && !(ui.counter ? v.trade : v.legal.can.trade)) ui.sheet = null;
+    if (ui.sheet === 'trade') {
+      const active = ui.counter ? v.trade && offerKey(v.trade) === ui.counter && !v.trade.replies[v.me] : v.legal.can.trade;
+      if (!active) ui.sheet = null;
+    }
     if (['seat', 'invite'].includes(ui.sheet)) ui.sheet = null;
   }
   if (!v && !['help', 'invite', 'seat', null].includes(ui.sheet)) ui.sheet = null;
@@ -811,12 +908,12 @@ async function step(message) {
   if (rolled) {
     ui.last = { sum: rolled.dice[0] + rolled.dice[1], gains: gainsOf(after) };
     // Hold the new state back until the dice have landed, unless we are running behind.
-    if (!still() && !document.hidden && latest <= after.seq + 1) {
+    if (!document.hidden && latest <= after.seq + 1) {
       ui.rolling = true;
       lockActions();
       paintTally();
-      play('roll');
-      await dice.throw(rolled.dice, $('.centre'));
+      if (!still()) play('roll');
+      await dice.throw(rolled.dice);
       ui.rolling = false;
       if (session !== from) return; // left while the dice were in the air
     }
@@ -985,7 +1082,9 @@ const actions = {
   },
   withdraw: () => send({ type: 'withdraw' }),
   deal: (d) => send({ type: 'deal', with: +d.with }),
-  'reply-yes': () => send({ type: 'reply', answer: 'yes' }),
+  async 'reply-yes'() {
+    if (await send({ type: 'reply', answer: 'yes' }) && ui.sheet === 'trade') closeSheet();
+  },
   async 'reply-no'() {
     try { await post('act', { ...session, action: { type: 'reply', answer: 'no' }, game: true }); } catch (e) {
       if (!/no offer/.test(e.message)) toast(e.message); // it closed while they were declining, which is fine
@@ -993,10 +1092,8 @@ const actions = {
   },
   'reply-counter'() {
     const { give, want } = g().trade;
-    const held = mine().hand;
     openSheet('trade', {
-      counter: true, want: { ...give },
-      give: Object.fromEntries(RESOURCES.map((r) => [r, Math.min(want[r], held[r])])),
+      counter: offerKey(g().trade), want: { ...give }, give: { ...want },
     });
   },
   async 'send-counter'() {
@@ -1019,7 +1116,8 @@ const actions = {
   menu() { openSheet('menu'); },
   results() { openSheet('over'); },
   mute() { toggleMute(); if (ui.sheet) paintSheet(); },
-  fit() { closeSheet(); board.fit(); },
+  zoom(d) { board.zoomAt(Number(d.factor)); },
+  fit() { if (ui.sheet) closeSheet(); board.fit(); },
   side() { ui.side = !ui.side; $('.log')._seen = false; renderTable(); if (ui.side && innerWidth > 1100) $('#chat')?.focus(); },
 };
 

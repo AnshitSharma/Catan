@@ -47,11 +47,6 @@
 .pays { display: flex; align-items: center; gap: 3px; padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, .2); } .pays small { margin-right: 5px; } .pays .icon { width: 28px; height: 28px; }
 .round { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 13px; color: #fff; transition: transform .14s, filter .15s; } .round .icon { width: 30px; height: 30px; } .round.no { width: 40px; height: 40px; background: #6b4a2f; box-shadow: 0 3px #38230f; } .round.no .icon { width: 22px; height: 22px; } .round.yes { background: linear-gradient(#49c06e, #22843f); box-shadow: inset 0 1px rgba(255, 255, 255, .5), 0 3px #14552a; }
 .round:hover:not(:disabled) { filter: brightness(1.12); } .round:active:not(:disabled) { transform: translateY(3px); }
-.ticker { position: absolute; z-index: 2; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 10px; background: rgba(38, 20, 9, .74); font-size: .9rem; white-space: nowrap; pointer-events: none; } .ticker i { width: 10px; height: 10px; border-radius: 50%; } .ticker:empty, .picking .ticker { display: none; }
-
-/* dice lying on the table */
-.dice-tray { position: absolute; z-index: 4; right: 4px; bottom: 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
-.tally-up { flex-direction: row-reverse; align-items: flex-end !important; }
 .offer { position: absolute; z-index: 6; top: 44px; right: 0; width: min(330px, 100%); }
 
 /* your hand */
@@ -76,9 +71,7 @@
   .table, .side-open .table { grid-template: "players" auto "centre" minmax(0, 1fr) "coach" auto "costs" auto "dock" auto / minmax(0, 1fr); gap: 6px; padding: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
   .players { gap: 6px; } .player { max-width: none; padding-bottom: 4px; border-width: 2px; border-radius: 10px; } .who-row { padding: 3px 7px; gap: 4px; } .who-row .crest, .player em, .light small { display: none; } .name b { font-size: .92rem; } .light { font-size: 1.2rem; }
   .stats { padding: 4px 7px 0; font-size: .92rem; } .stats .icon { width: 18px; height: 18px; } .stats span { gap: 2px; }
-  .centre:has(.placing:not(:empty)) .dice-tray, .centre:has(.placing:not(:empty)) ~ .tools { visibility: hidden; }
   .tools { grid-area: centre; z-index: 3; align-self: end; justify-self: end; } .icon-btn { width: 38px; height: 38px; }
-  .ticker { display: none; } .dice-tray { right: auto; left: 2px; bottom: 2px; flex-direction: row; align-items: center; gap: 8px; } .tally-up { order: 2; flex-direction: row; align-items: center !important; }
   .board-host { top: 34px; bottom: 44px; } .prompt b { font-size: 1.15rem; } .prompt span { font-size: .85rem; }
   .costs { align-self: stretch; padding: 5px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .costs h2 { display: none; } .build + .build { border: 0; border-radius: 10px; }
   .build { grid-template: "art" auto "what" auto "cost" auto "left" auto "why" minmax(24px, auto) / minmax(0, 1fr); justify-items: center; text-align: center; padding: 4px 1px; gap: 1px; } .build .art { width: 38px; height: 32px; } .build .what small { display: none; } .build .what b { font-size: .92rem; } .cost { gap: 1px; } .cost .icon { width: 19px; height: 19px; } .left-n { font-size: .74rem; text-align: center; } .why, .build.off .why { justify-self: stretch; margin: 0 3px; font-size: .8rem; padding: 2px 2px 3px; overflow: hidden; text-overflow: ellipsis; }
@@ -94,11 +87,10 @@
   .stats span:nth-child(n+3):not(.best) { display: none; } .stats { justify-content: flex-start; gap: 9px; } .dock { flex-wrap: wrap; } .dock .hand { flex: 1 1 100%; } .actions { flex: 1; } .actions .btn { flex: 1; flex-direction: row; min-height: 46px; } .actions .main { flex: 1.6; } .stats .best { position: absolute; z-index: 2; right: 5px; bottom: -11px; margin: 0; padding: 2px 5px; font-size: 0; box-shadow: 0 2px 5px rgba(0, 0, 0, .4); } .stats .best ~ .best { right: 38px; }
   /* the menu holds the other tools, so the board keeps the room */
   .tools .icon-btn:nth-child(2) { display: none; }
-  .tally-up { order: 0; } .dice-tray { flex-direction: column; align-items: flex-start; gap: 2px; } .dice { --d: 28px; padding: 5px; }
   :root { --card-w: 48px; --card-h: 70px; } .card small { font-size: .74rem; } .reach { width: 60px; } .reach span { font-size: .72rem; line-height: 1.05; white-space: normal; }
   .tip { padding: 7px 10px; } .tip h3 { font-size: .98rem; } .tip p { font-size: .8rem; line-height: 1.25; margin-top: 1px; } .tip .btn { min-height: 34px; padding: 0 14px; } .tip .link { font-size: .78rem; padding: 2px; }
   .table:not(.roomy) .player { padding-bottom: 3px; } .table:not(.roomy) .stats { padding-top: 2px; font-size: .78rem; } .table:not(.roomy):has(.tip) .stats { display: none; }
-  .table:not(.roomy) .board-host { top: 28px; bottom: 6px; } .table:not(.roomy) .prompt span { display: none; } .table:not(.roomy).picking .board-host { bottom: 60px; }
+  .table:not(.roomy) .prompt span { display: none; }
   .offer { top: auto; bottom: 0; } .offer-card { animation-name: rise; } .settling .dock { display: none; } .placing { width: calc(100% - 4px); justify-content: space-between; } .facts-line { flex: 1; }
   .side-open .side { left: 0; right: 0; bottom: 0; top: 22dvh; width: 100%; border-radius: 20px 20px 0 0; animation: lift .3s ease-out; }
 }

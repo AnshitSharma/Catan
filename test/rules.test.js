@@ -29,6 +29,13 @@ test('setup goes round and back again, and the second town pays out', () => {
   let s = createGame({ players: seats(4), seed: 'x' });
   const order = [];
   while (s.phase === 'setup') {
+    const legal = legalFor(s, s.current);
+    assert.ok(!legal.can.roll);
+    if (s.setup.vertex !== null) {
+      assert.deepEqual(legal.town, []);
+      const edges = topologyOf(s.board).verts[s.setup.vertex].edges;
+      assert.deepEqual(legal.road, edges.filter(e => s.roads[e] === undefined));
+    }
     if (s.setup.vertex === null) order.push(s.current);
     s = act(s, s.current, chooseAction(viewFor(s, s.current)));
   }
@@ -37,7 +44,22 @@ test('setup goes round and back again, and the second town pays out', () => {
   assert.deepEqual(order, [...round, ...[...round].reverse()]);
   assert.equal(s.current, f);
   assert.equal(s.phase, 'roll');
+  assert.ok(legalFor(s, f).can.roll);
+  assert.equal(Object.keys(s.buildings).length, 8);
+  assert.equal(Object.keys(s.roads).length, 8);
   for (const p of s.players) assert.ok(total(p.hand) >= 1 && total(p.hand) <= 3);
+});
+
+test('the last public dice remain visible between turns without blocking the next roll', () => {
+  let s = ready({ phase: 'roll' });
+  s = act(s, s.current, { type: 'roll' });
+  const dice = s.dice;
+  while (s.phase !== 'main') s = act(s, s.current, chooseAction(viewFor(s, s.current)));
+  s = act(s, s.current, { type: 'end' });
+  assert.equal(s.dice, null);
+  assert.deepEqual(viewFor(s, s.current).lastDice, dice);
+  assert.deepEqual(viewFor(s, null).lastDice, dice);
+  assert.ok(legalFor(s, s.current).can.roll);
 });
 
 test('a refused action changes nothing', () => {

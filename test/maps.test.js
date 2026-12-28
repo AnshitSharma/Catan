@@ -2,8 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateBoard, MAPS, RESOURCES } from '../public/engine/maps.js';
 import { coastLoops, islands, topologyOf } from '../public/engine/geometry.js';
+import { UX, UY } from '../public/engine/geometry.js';
+import { boardBounds, harbourSpots, seaHexes } from '../public/board.js';
 
 const SEEDS = 25;
+
+test('fit includes the full sea ring and every harbour on all maps', () => {
+  for (const map of MAPS) for (const n of [3, 6]) {
+    const board = generateBoard({ map: map.id }, 'fit', n);
+    const topo = topologyOf(board);
+    const box = boardBounds(topo, board.ports);
+    const inside = (x, y, dx, dy) => {
+      assert.ok(x - dx >= box.x && x + dx <= box.x + box.w, map.name);
+      assert.ok(y - dy >= box.y && y + dy <= box.y + box.h, map.name);
+    };
+    const sea = seaHexes(topo);
+    if (map.id === 'hearth' && n === 3) assert.equal(sea.length, 18);
+    for (const { cx, cy } of sea) {
+      assert.ok(!topo.tiles.some(t => t.cx === cx && t.cy === cy));
+      inside(cx * UX * 60, cy * UY * 60, UX * 60, 60);
+    }
+    for (const { x, y } of harbourSpots(topo, board.ports)) inside(x, y, 18, 18);
+  }
+});
 
 for (const map of MAPS) {
   test(`${map.name}: every generated board is sound`, () => {

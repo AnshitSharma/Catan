@@ -1,6 +1,6 @@
 // Draws the board as SVG: sea tiles, land, beaches, harbours, pieces, fog and the spots you can click.
 
-import { coastLoops, topologyOf, UX, UY } from './engine/geometry.js';
+import { DIRS, hexKey, topologyOf, UX, UY } from './engine/geometry.js';
 import { PIPS } from './engine/maps.js';
 import { shape, RES_INFO } from './icons.js';
 
@@ -29,88 +29,53 @@ const hexPoints = (scale) => [[0, -2], [1, -1], [1, 1], [0, 2], [-1, 1], [-1, -1
 
 // ---------------------------------------------------------------- scenery
 
-// Separate the red paint from the timber and cream plaster before tinting it.
-function enamel(color, hex) {
-  const channels = hex.slice(1).match(/../g).map(n => parseInt(n, 16) / 255);
-  const tint = channels.map(v => `${v} ${1-v} 0 0 0`).join(' ');
-  return `<filter id="paint-${color}" color-interpolation-filters="sRGB">
-    <feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 4 -10 6 1 -1.2" result="mask"/>
-    <feColorMatrix in="SourceGraphic" values="${tint} 0 0 0 1 0"/>
-    <feComposite in2="mask" operator="in"/>
-    <feComposite in2="SourceGraphic" operator="over"/>
-  </filter>`;
-}
-
 const defs = `<defs>
-  ${Object.entries(PLAYER_COLORS).filter(([c]) => !['red','ivory'].includes(c)).map(([c,p]) => enamel(c,p.main)).join('')}
-  <linearGradient id="sunlight" x2=".72" y2="1">
-    <stop stop-color="#ffda86" stop-opacity=".22"/><stop offset=".48" stop-color="#ffda86" stop-opacity="0"/>
-    <stop offset="1" stop-color="#231429" stop-opacity=".28"/>
-  </linearGradient>
-  <linearGradient id="gilt" x2=".55" y2="1">
-    <stop stop-color="#ffefb3"/><stop offset=".5" stop-color="#e8ab50"/><stop offset="1" stop-color="#98561e"/>
-  </linearGradient>
-  <linearGradient id="pin"><stop stop-color="#623201"/><stop offset=".32" stop-color="#ffdf77"/><stop offset=".7" stop-color="#bf750d"/><stop offset="1" stop-color="#5a2a03"/></linearGradient>
-  <linearGradient id="edge"><stop stop-color="#bc803e"/><stop offset=".26" stop-color="#f6ca88"/><stop offset=".72" stop-color="#d69850"/><stop offset="1" stop-color="#8e5426"/></linearGradient>
-  <radialGradient id="contact"><stop stop-color="#1c0e06" stop-opacity=".96"/><stop offset=".59" stop-color="#231107" stop-opacity=".7"/><stop offset="1" stop-color="#301605" stop-opacity="0"/></radialGradient>
-  <clipPath id="tile-cut"><polygon points="${hexPoints(1)}"/></clipPath>
-  <radialGradient id="porcelain" cx=".35" cy=".23" r=".8"><stop stop-color="#fff9e6"/><stop offset=".87" stop-color="#f8dfb3"/><stop offset="1" stop-color="#dca968"/></radialGradient>
-  <radialGradient id="brass" cx=".3" cy=".2" r=".75"><stop stop-color="white"/><stop offset=".42" stop-color="#ffcb56"/><stop offset="1" stop-color="#944806"/></radialGradient>
+  <clipPath id="tile-cut"><polygon points="${hexPoints(.92)}"/></clipPath>
+  <radialGradient id="beach">
+    <stop offset=".52" stop-color="#efcb89" stop-opacity="0"/>
+    <stop offset=".78" stop-color="#efcb89" stop-opacity=".18"/>
+    <stop offset=".94" stop-color="#efcb89" stop-opacity=".95"/>
+    <stop offset="1" stop-color="#efcb89"/>
+  </radialGradient>
+  <linearGradient id="shallows" x2=".3" y2="1"><stop stop-color="#598da9"/><stop offset="1" stop-color="#44758d"/></linearGradient>
 </defs>`;
 
-/** A smooth beach that follows the outside of the tiles. */
-function shoreline(topo) {
-  const away = (x, y, tiles, by) => {
-    const cx = tiles.reduce((n, t) => n + X(topo.tiles[t].cx), 0) / tiles.length;
-    const cy = tiles.reduce((n, t) => n + Y(topo.tiles[t].cy), 0) / tiles.length;
-    const d = Math.hypot(x - cx, y - cy) || 1;
-    return [x + ((x - cx) / d) * by, y + ((y - cy) / d) * by];
-  };
-  return coastLoops(topo).map((loop) => {
-    const pts = [];
-    loop.forEach((id, i) => {
-      const e = topo.edges[id];
-      const after = topo.edges[loop[(i + 1) % loop.length]];
-      const [a, b] = [topo.verts[e.a], topo.verts[e.b]];
-      pts.push(away((X(a.x) + X(b.x)) / 2, (Y(a.y) + Y(b.y)) / 2, e.tiles, 9));
-      const corner = topo.verts[[e.a, e.b].find((v) => v === after.a || v === after.b)];
-      pts.push(away(X(corner.x), Y(corner.y), corner.tiles, 9));
-    });
-    const n = pts.length;
-    const f = (v) => v.toFixed(1);
-    return `M${pts[0].map(f)}${pts.map((p, i) => {
-      const [p0, p2, p3] = [pts[(i - 1 + n) % n], pts[(i + 1) % n], pts[(i + 2) % n]];
-      return `C${f(p[0] + (p2[0] - p0[0]) / 6)} ${f(p[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p[0]) / 6)} ${f(p2[1] - (p3[1] - p[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
-    }).join('')}Z`;
-  }).join('');
+// Water is decorative. Keep it out of game topology and placement hit testing.
+export function seaHexes(topo) {
+  const land = new Set(topo.tiles.map(t => hexKey(t.q, t.r)));
+  const water = new Map();
+  for (const { q, r } of topo.tiles) for (const [dq, dr] of DIRS) {
+    const key = hexKey(q + dq, r + dr);
+    if (!land.has(key)) water.set(key, { cx: 2 * (q + dq) + r + dr, cy: 3 * (r + dr) });
+  }
+  return [...water.values()];
 }
 
 function coastLayer(topo) {
-  const d = shoreline(topo);
-  return `<g class="coast" stroke-linejoin="round" fill-rule="evenodd">
-    <path class="shelf" d="${d}" stroke-width="24"/>
-    <path d="${d}" fill="none" stroke="#d6fff9" stroke-width="8" opacity=".52" style="filter:blur(2px)"/>
-    <path class="cliff" d="${d}" transform="translate(1 5)"/><path class="sand" d="${d}"/></g>`;
+  const tiles = (list, scale) => list.map(({cx, cy}) =>
+    `<polygon transform="translate(${X(cx)} ${Y(cy)})" points="${hexPoints(scale)}"/>`).join('');
+  return `<g class="coast" stroke-linejoin="round">
+    <g class="water">${tiles(seaHexes(topo), 1)}</g>
+    <g class="sand">${tiles(topo.tiles, 1.13)}</g></g>`;
 }
 
 function landLayers(topo, board) {
   const each = (fn) => topo.tiles.map((t) => `<g transform="translate(${X(t.cx)} ${Y(t.cy)})">${fn(board.tiles[t.id], t)}</g>`).join('');
   return `<g>${each((tile, t) => {
     const k = tile.hidden ? 'hidden' : tile.res;
-    // Vary the visible patch without mirroring the direction of the sunlight.
+    // Leave a clear band of sand for roads and placement rings.
     const size = 123 + (t.id * 7 % 16);
     const x = -size / 2 + (t.id * 11 % 15) - 7;
     const label = tile.hidden ? 'Uncharted' : `${RES_INFO[tile.res].from}${tile.num ? `, ${tile.num}` : ''}`;
     return `<g class="tile" data-tile="${t.id}" style="--i:${t.id}"><title>${label}</title>
-        <polygon points="${hexPoints(1)}" fill="${LAND[k]}"/>
+        <polygon points="${hexPoints(1)}" fill="${tile.hidden ? LAND.hidden : '#efcb89'}"/>
+        <polygon points="${hexPoints(.92)}" fill="${LAND[k]}"/>
         ${tile.hidden ? '<text class="unknown" text-anchor="middle" y="15">?</text>' :
-          `<image href="art/sun-${k}.svg" x="${x}" y="${-size/2}" width="${size}" height="${size}" clip-path="url(#tile-cut)"/>`}
-        <polygon fill="url(#sunlight)" points="${hexPoints(1)}"/>
-        <polygon class="joint" points="${hexPoints(.97)}"/>
+          `<image href="art/sun-${k}.svg" x="${x}" y="${-size/2}" width="${size}" height="${size}" clip-path="url(#tile-cut)"/>
+           <polygon points="${hexPoints(.92)}" fill="url(#beach)"/>`}
         <polygon class="terrain-edge" points="${hexPoints(1)}"/>
         <polygon class="flash" points="${hexPoints(.98)}"/></g>`;
   })}</g>
-    <g class="seams">${each(() => `<polygon points="${hexPoints(1)}"/>`)}</g>
     <g>${each((tile, t) => (tile.num ? token(tile.num, t.id) : ''))}</g>`;
 }
 
@@ -118,11 +83,11 @@ function token(num, id) {
   const hot = num === 6 || num === 8;
   const pips = PIPS[num];
   const dots = Array.from({ length: pips }, (_, i) => `<circle class="pip" cx="${((i - (pips - 1) / 2) * 5.400).toFixed(1)}" cy="12.800" r="2.050"/>`).join('');
-  return `<g class="token${hot ? ' hot' : ''}" data-token="${id}" transform="translate(0 1) scale(.84)" style="--i:${id}"><circle class="rim" cy="2.2" r="20.2" fill="url(#edge)"/><circle r="20" fill="url(#porcelain)" stroke="#ffedc3" stroke-width=".65"/>
+  return `<g class="token${hot ? ' hot' : ''}" data-token="${id}" transform="scale(.76)" style="--i:${id}"><circle class="rim" r="20"/>
     <text text-anchor="middle" y="6.500">${num}</text>${dots}</g>`;
 }
 
-const SIGN = 22; // radius of a harbour sign
+const SIGN = 18; // radius of a harbour sign
 
 /** Where each harbour sign stands: straight out from its coast, then nudged until no two signs touch. */
 export function harbourSpots(topo, ports) {
@@ -163,7 +128,7 @@ function harbourLayer(topo, board, part) {
     const label = type === 'any' ? 'Harbour: any 3 alike for 1' : `Harbour: 2 ${RES_INFO[type].name.toLowerCase()} for 1`;
     if (part === 'piers') return `<g class="harbour"><g class="pier under">${pier(a)}${pier(b)}</g><g class="pier">${pier(a)}${pier(b)}</g></g>`;
     return `<g class="harbour"><title>${label}</title><g transform="translate(${px.toFixed(1)} ${py.toFixed(1)})"><circle r="${SIGN}" class="plate"/>
-      ${type === 'any' ? '<text class="any" text-anchor="middle" y="7">3:1</text>' : `<g transform="translate(-13 -19) scale(1.080)">${shape(type)}</g><text text-anchor="middle" y="17">2:1</text>`}</g></g>`;
+      ${type === 'any' ? '<text class="any" text-anchor="middle" y="7">3:1</text>' : `<g transform="translate(-10 -16) scale(.84)">${shape(type)}</g><text text-anchor="middle" y="14">2:1</text>`}</g></g>`;
   }).join('');
 }
 
@@ -182,13 +147,25 @@ function bounds(topo, across, down = across, below = down) {
   const y = Math.min(...ys) - down * S;
   return { x, y, w: Math.max(...xs) + across * S - x, h: Math.max(...ys) + below * S - y };
 }
-const WHOLE = [1.2, 1.2];
-const SNUG = [1.15, 1.12, 1.18];
+// Include every harbour, even where neighbouring signs have pushed each other apart.
+export function boardBounds(topo, ports) {
+  // One ring of sea hexes adds two lattice steps horizontally and three vertically.
+  const b = bounds(topo, 2 * UX + .1, 3 * UY + .1);
+  let right = b.x + b.w, bottom = b.y + b.h;
+  const margin = SIGN + 9;
+  for (const { x, y } of harbourSpots(topo, ports)) {
+    b.x = Math.min(b.x, x - margin);
+    b.y = Math.min(b.y, y - margin);
+    right = Math.max(right, x + margin);
+    bottom = Math.max(bottom, y + margin);
+  }
+  return { x: b.x, y: b.y, w: right - b.x, h: bottom - b.y };
+}
 
 /** A still picture of a board, for the lobby. */
 export function boardPicture(board, { buildings = [], roads = [] } = {}) {
   const topo = topologyOf(board);
-  const b = bounds(topo, ...WHOLE);
+  const b = boardBounds(topo, board.ports);
   const at = (v) => `translate(${X(topo.verts[v].x)} ${Y(topo.verts[v].y)})`;
   const pieces = roads.map(([e, color]) => `<g class="road">${roadArt(topo, e, color)}</g>`).join('')
     + buildings.map(([v, kind, color]) => `<g class="building" transform="${at(v)}">${pieceArt(kind, color)}</g>`).join('');
@@ -209,40 +186,36 @@ function roadArt(topo, id, color) {
   const cut = e.ferry ? 0.08 : 0.025;
   const p = (f) => `${(x1 + (x2 - x1) * f).toFixed(1)} ${(y1 + (y2 - y1) * f).toFixed(1)}`;
   const d = `M${p(cut)}L${p(1 - cut)}`;
-  return beam(d, color, e.ferry ? [p(cut), p(1 - cut)] : [p(0), p(1)]);
+  return beam(d, color);
 }
 
-export function beam(d, color, ends) {
+export function beam(d, color) {
   const c = PLAYER_COLORS[color];
-  // Extrude each beam downwards. Highlight the edge facing the light.
-  const layer = (stroke, width, x, y, opacity = 1) =>
-    `<path class="lay" pathLength="1" d="${d}" transform="translate(${x} ${y})" stroke="${stroke}" stroke-width="${width}" opacity="${opacity}" stroke-linecap="round"/>`;
-  const pins = ends.map(at => `<g transform="translate(${at})">
-    <rect x="-3.4" y="-2" width="6.8" height="6.2" rx="2" fill="url(#pin) #b27722"/>
-    <circle cy="-2" r="3.55" fill="url(#brass) #e4a643" stroke="#9a580f" stroke-width=".45"/>
-    <ellipse cx="-1" cy="-3.4" rx="1.25" ry=".72" fill="#fff9d4"/>
-  </g>`).join('');
-  return `<g class="beam-shadow">${layer('#1a0c03', 11, 3.2, 5, .6)}</g>`
-    + layer('#391908', 9.4, .6, 2.5, .84) + layer(c.dark, 9, .25, 1.8)
-    + layer(c.main, 8.7, 0, .5, .45) + layer(c.light, 8.7, -.38, -1.6)
-    + layer(c.main, 8, 0, -1) + layer('#fff4cb', 6, -.45, -1.75, .22)
-    + layer('#fff9da', .35, -1.2, -2.6, .48) + pins;
+  const line = (stroke, width, y) =>
+    `<path class="lay" pathLength="1" d="${d}" transform="translate(0 ${y})" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round"/>`;
+  return line('#30251e', 14, 0) + line(c.dark, 11, 0) + line(c.main, 10, -1) + line(c.light, 2, -4);
 }
 
+// A single outline keeps the silhouette clear over both light fields and dark woods.
 export function pieceArt(kind, color) {
-  const castle = kind === 'castle';
-  const w = castle ? 46 : 40;
-  const h = castle ? 39 : 33;
-  const url = `art/sun-${kind}${color === 'ivory' ? '' : '-red'}.svg`;
-  const sprite = `href="${url}" x="${-w/2}" y="${11-h}" width="${w}" height="${h}" preserveAspectRatio="none"`;
-  const tint = ['red', 'ivory'].includes(color) ? '' : `url(#paint-${color})`;
-  // Project the actual silhouette onto the tile, anchoring its base at the vertex.
-  return `<g class="cast" aria-hidden="true">
-      <image ${sprite} transform="matrix(1 0 -.64 -.37 5 10)"/>
-    </g>
-    <ellipse class="contact" cx="2" cy="7" rx="${w * .58}" ry="10" fill="url(#contact) #301508"/>
-    <image class="mini" ${sprite} style="filter:${tint} drop-shadow(.6px 1px .65px #311304a6)"/>
-  `;
+  const c = PLAYER_COLORS[color];
+  const town = kind === 'town';
+  const outline = town
+    ? 'M-16 10V-6H-21L-6-23H8L21-6H17V10Z'
+    : 'M-20 11V-10H-22V-22H-16V-17H-10V-22H-7V-30H-2V-25H3V-30H8V-22H11V-17H16V-22H22V-10H20V11Z';
+  return `<g class="mini" transform="scale(.88)" stroke-linejoin="round">
+    <path d="${outline}" fill="${c.main}" stroke="#fffae9" stroke-width="4"/>
+    ${town ? `<path d="M4-6H17V10H4Z" fill="${c.dark}"/>
+      <path d="M-6-23H8L21-6H6Z" fill="${c.light}"/>
+      <path d="M-21-6L-6-23L7-6H21" fill="none" stroke="#35271e" stroke-width="2.5"/>
+      <path d="M-10 10V-2H-3V10" fill="#35271e"/>
+      <path d="M9-2H13V3H9Z" fill="#fff5c7"/>`
+    : `<path d="M-10-16V10H11V-16Z" fill="${c.dark}"/>
+      <path d="M-22-10H-10M11-10H22M-7-20H8" stroke="${c.light}" stroke-width="4"/>
+      <path d="M-6 11V1A6 6 0 0 1 6 1V11" fill="#30251e" stroke="${c.light}" stroke-width="2"/>
+      <path d="M-15-6V1M15-6V1M0-16V-10" stroke="#30251e" stroke-width="3"/>`}
+    <path d="${outline}" fill="none" stroke="#30251e" stroke-width="2.5"/>
+  </g>`;
 }
 
 const STAR = '<path class="star" transform="scale(.8)" d="M0-13 3.600-4.600 12.700-3.900 5.800 2.100 7.900 11 0 6.200-7.900 11-5.800 2.100-12.700-3.900-3.600-4.600z"/>';
@@ -254,6 +227,7 @@ const mist = `<g class="mist" transform="translate(0 -21) scale(.66)"><g fill="#
 export class BoardView {
   constructor(host, onPick) {
     this.host = host;
+    this.table = host.closest('.table');
     this.onPick = onPick;
     this.key = null;
     this.kind = null; // what the current targets are for
@@ -263,9 +237,13 @@ export class BoardView {
     this.svg.setAttribute('class', 'board');
     this.svg.setAttribute('role', 'group');
     this.svg.setAttribute('aria-label', 'Game board');
+    this.svg.setAttribute('tabindex', '0');
+    this.svg.setAttribute('aria-description', 'Drag or use the arrow keys to move the board. Scroll to zoom. Home fits the board.');
     host.append(this.svg);
     this.enablePanZoom();
-    new ResizeObserver(() => this.applyView()).observe(host);
+    const resize = new ResizeObserver(() => this.applyView());
+    resize.observe(host);
+    resize.observe(this.table);
   }
 
   layer(name) { return this.svg.querySelector(`[data-layer="${name}"]`); }
@@ -274,8 +252,8 @@ export class BoardView {
     this.topo = topologyOf(view.board);
     const fogAt = this.spot('fog', view.fog);
     const fogMove = `translate(${fogAt.x}px, ${fogAt.y}px)`;
-    const shapeKey = JSON.stringify([view.board.hexes, view.board.links]);
-    const key = shapeKey + JSON.stringify(view.board.tiles) + JSON.stringify(view.board.ports);
+    const shapeKey = JSON.stringify([view.board.hexes, view.board.links, view.board.ports]);
+    const key = shapeKey + JSON.stringify(view.board.tiles);
     if (key !== this.key) {
       const sameMap = this.shapeKey === shapeKey;
       if (!sameMap) {
@@ -284,7 +262,7 @@ export class BoardView {
         this.selected = null;
         this.layer('coast').innerHTML = coastLayer(this.topo);
         this.layer('ferries').innerHTML = ferryLayer(this.topo);
-        this.box = bounds(this.topo, ...SNUG);
+        this.box = boardBounds(this.topo, view.board.ports);
         this.shapeKey = shapeKey;
         this.pieces = new Map();
         this.fit();
@@ -354,14 +332,14 @@ export class BoardView {
       const [a, b] = [this.topo.verts[e.a], this.topo.verts[e.b]];
       const p = (f) => `${(X(a.x) + (X(b.x) - X(a.x)) * f - x).toFixed(1)} ${(Y(a.y) + (Y(b.y) - Y(a.y)) * f - y).toFixed(1)}`;
       const line = (cls, from) => `<path class="${cls}" d="M${p(from)}L${p(1 - from)}"/>`;
-      return `${line('hit', 0.14)}<circle class="hit" r="23"/>${line('lane-edge', 0.2)}${line('lane', 0.2)}${ring(11.5)}${line('shade', 0.17)}
+      return `${line('hit', 0.14)}<circle class="hit" r="23"/>${ring(10)}${line('shade', 0.17)}
         <g class="ghost road"><g transform="translate(${-x} ${-y})">${roadArt(this.topo, id, color)}</g></g>`;
     }
     if (kind === 'fog') {
       return `<polygon class="hit" points="${hexPoints(0.93)}"/><polygon class="ring-edge" points="${hexPoints(0.84)}"/><polygon class="ring" points="${hexPoints(0.84)}"/><g class="ghost">${mist}</g>`;
     }
     const own = kind === 'castle'; // the ring goes round the town that is already there
-    return `<circle class="hit" r="${own ? 34 : 26}"/>${ring(own ? 30 : 12.5, own ? -4 : 0)}${strong ? STAR : ''}<ellipse class="shade" cx="3" cy="8" rx="${own ? 24 : 21}" ry="7"/>
+    return `<circle class="hit" r="${own ? 34 : 26}"/>${ring(own ? 30 : 10.5, own ? -4 : 0)}${strong ? STAR : ''}<ellipse class="shade" cx="3" cy="8" rx="${own ? 24 : 21}" ry="7"/>
       <g class="ghost">${pieceArt(kind, color)}</g>`;
   }
 
@@ -442,33 +420,50 @@ export class BoardView {
 
   applyView() {
     if (!this.box) return;
-    const { width, height } = this.host.getBoundingClientRect();
+    const frame = this.host.getBoundingClientRect();
+    const { width, height } = frame;
     if (!width || !height) return;
-    // A shallow tabletop perspective on wide screens. Keep the pieces and tokens upright.
-    const aspect = Math.max(1, Math.min(1.32, width * this.box.h / (height * this.box.w)));
+    // Use the slightly wider tabletop proportions only when there is horizontal room.
+    const aspect = Math.max(1, Math.min(1.18, width * this.box.h / (height * this.box.w)));
     const scale = Math.min(width / this.box.w, height * aspect / this.box.h) * this.zoom;
     this.svg.setAttribute('preserveAspectRatio', 'none');
-    this.svg.style.setProperty('--upright', aspect);
     this.scaleY = scale / aspect;
-    const w = width / scale;
-    const h = height / this.scaleY;
-    const limit = (c, lo, size) => Math.min(lo + size, Math.max(lo, c));
-    this.center.x = limit(this.center.x, this.box.x, this.box.w);
-    this.center.y = limit(this.center.y, this.box.y, this.box.h);
+    // Fit into the space between controls, but draw and receive gestures across the table.
+    const area = this.table.getBoundingClientRect();
+    const left = frame.left - area.left;
+    const top = frame.top - area.top;
+    Object.assign(this.svg.style, {
+      left: `${-left}px`, top: `${-top}px`, width: `${area.width}px`, height: `${area.height}px`,
+    });
+    // Allow panning even when zoomed out. Leave a strip of the island within reach.
+    const limit = (c, lo, size, viewport) => {
+      const extra = viewport / 2 - Math.min(size * .28, viewport * .32);
+      return Math.min(lo + size + extra, Math.max(lo - extra, c));
+    };
+    this.center.x = limit(this.center.x, this.box.x, this.box.w, width / scale);
+    this.center.y = limit(this.center.y, this.box.y, this.box.h, height / this.scaleY);
     this.scale = scale;
-    this.svg.setAttribute('viewBox', `${this.center.x - w / 2} ${this.center.y - h / 2} ${w} ${h}`);
+    const x = this.center.x - (left + width / 2) / scale;
+    const y = this.center.y - (top + height / 2) / this.scaleY;
+    this.svg.setAttribute('viewBox', `${x} ${y} ${area.width / scale} ${area.height / this.scaleY}`);
+    const dx = (this.box.x + this.box.w / 2 - this.center.x) * scale;
+    const dy = (this.box.y + this.box.h / 2 - this.center.y) * this.scaleY;
+    this.table.style.setProperty('--table-x', `${dx}px`);
+    this.table.style.setProperty('--pan-y', `${dy}px`);
+    this.table.style.setProperty('--table-y', `${dy + (this.zoom - 1) * height / 2}px`);
   }
 
-  zoomAt(factor, cx, cy) {
+  zoomAt(factor, cx, cy, panX = 0, panY = 0) {
     const r = this.host.getBoundingClientRect();
-    const next = Math.min(4, Math.max(1, this.zoom * factor));
+    cx ??= r.left + r.width / 2;
+    cy ??= r.top + r.height / 2;
+    const next = Math.min(4, Math.max(.8, this.zoom * factor));
     const real = next / this.zoom;
     const dx = (cx - r.left - r.width / 2) / this.scale;
     const dy = (cy - r.top - r.height / 2) / this.scaleY;
-    this.center.x += dx - dx / real;
-    this.center.y += dy - dy / real;
+    this.center.x += dx - dx / real - panX / (this.scale * real);
+    this.center.y += dy - dy / real - panY / (this.scaleY * real);
     this.zoom = next;
-    if (next === 1) this.center = { x: this.box.x + this.box.w / 2, y: this.box.y + this.box.h / 2 };
     this.applyView();
   }
 
@@ -476,37 +471,39 @@ export class BoardView {
     const { svg } = this;
     const fingers = new Map();
     let moved = 0;
-    let spread = 0;
     svg.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.zoomAt(Math.exp(-e.deltaY * 0.0014), e.clientX, e.clientY);
     }, { passive: false });
     svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       if (!fingers.size) moved = 0;
+      else moved = 9; // pinching must never place a piece
+      e.target.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      spread = 0;
     });
-    window.addEventListener('pointermove', (e) => {
+    svg.addEventListener('pointermove', (e) => {
       const f = fingers.get(e.pointerId);
       if (!f) return;
       const dx = e.clientX - f.x;
       const dy = e.clientY - f.y;
       moved += Math.abs(dx) + Math.abs(dy);
-      Object.assign(f, { x: e.clientX, y: e.clientY });
       if (fingers.size === 1 && moved > 8) {
         this.center.x -= dx / this.scale;
         this.center.y -= dy / this.scaleY;
         this.applyView();
       } else if (fingers.size === 2) {
         const [a, b] = [...fingers.values()];
-        const now = Math.hypot(a.x - b.x, a.y - b.y);
-        if (spread) this.zoomAt(now / spread, (a.x + b.x) / 2, (a.y + b.y) / 2);
-        spread = now;
+        const spread = Math.hypot(a.x - b.x, a.y - b.y);
+        const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        const other = a === f ? b : a;
+        const now = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        if (spread) this.zoomAt(now / spread, cx, cy, dx / 2, dy / 2);
       }
+      Object.assign(f, { x: e.clientX, y: e.clientY });
     });
-    const lift = (e) => { fingers.delete(e.pointerId); spread = 0; };
-    window.addEventListener('pointerup', lift);
-    window.addEventListener('pointercancel', lift);
+    const lift = (e) => fingers.delete(e.pointerId);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) svg.addEventListener(type, lift);
 
     // The first click, tap or key press chooses a spot and shows the piece there. The second one
     // confirms it, so a slip costs nothing. Anywhere else on the board takes the choice back.
@@ -524,6 +521,9 @@ export class BoardView {
     };
     svg.addEventListener('click', (e) => { if (moved <= 8) choose(e.target.closest?.('.target')); });
     svg.addEventListener('keydown', (e) => {
+      if (e.key === 'Home') { e.preventDefault(); this.fit(); return; }
+      const move = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
+      if (move) { e.preventDefault(); this.zoomAt(1, null, null, ...move); return; }
       if (e.key !== 'Enter' && e.key !== ' ') return;
       const el = e.target.closest?.('.target');
       if (el) { e.preventDefault(); choose(el); }
